@@ -6,26 +6,33 @@ import secrets
 from flask import Flask, render_template, request, send_file, jsonify
 from itsdangerous import BadData, URLSafeTimedSerializer
 
-from chord_progression import ChordProgression, KIND_LABELS, SOURCE_LABELS
-from chord_estimation import DEFAULT_SETTINGS, estimate_sections
-from melody import FILTER_FIELDS, MelodySelection, filter_notes, filter_options
-from musicxml_parser import MAX_XML_BYTES, parse_score
-from score_preview import build_preview
-from fingering import reconcile, apply_action
-from tab_score import editor_state, edit, build_tab_preview
-import arrangement
-from arrangement_score import build_arrangement_preview
-import project
-import export_settings
-import score_export
-import tab_document
-import pdf_preview
+from guitar_tab.score.chord_progression import ChordProgression, KIND_LABELS, SOURCE_LABELS
+from guitar_tab.score.chord_estimation import DEFAULT_SETTINGS, estimate_sections
+from guitar_tab.score.melody import FILTER_FIELDS, MelodySelection, filter_notes, filter_options
+from guitar_tab.score.musicxml_parser import MAX_XML_BYTES, parse_score
+from guitar_tab.score.score_preview import build_preview
+from guitar_tab.guitar.fingering import reconcile, apply_action
+from guitar_tab.editor.tab_score import editor_state, edit, build_tab_preview
+import guitar_tab.guitar.arrangement as arrangement
+from guitar_tab.guitar.arrangement_score import build_arrangement_preview
+import guitar_tab.output.project as project
+import guitar_tab.output.export_settings as export_settings
+import guitar_tab.output.score_export as score_export
+import guitar_tab.editor.tab_document as tab_document
+import guitar_tab.input.pdf_preview as pdf_preview
+# Kept as a module-level compatibility alias for integrations and tests that patch app.omr.
 import omr
-from musicxml_parser import parse_score
-from pdf_to_tab_pipeline import build as build_pdf_tab
-from solo_guitar_pipeline import build as build_solo_tab
+from guitar_tab.guitar.pdf_to_tab_pipeline import build as build_pdf_tab
+from guitar_tab.input.pdf_recognition import key_fifths, recognition_data, recognize_page
+from guitar_tab.web.score_state import (STATE_MAX_AGE, build as build_score_state,
+                                        decode as decode_score_state, restore as restore_score_state)
+from guitar_tab.guitar.solo_guitar_pipeline import build as build_solo_tab
 
-from tab_generator import CHORDS, generate_chord_tab, generate_tab
+from guitar_tab.guitar.tab_generator import CHORDS, generate_chord_tab, generate_tab
+
+
+# Compatibility alias for callers that historically imported this helper from app.
+restore_project = project.restore
 
 
 app = Flask(__name__)
@@ -42,12 +49,8 @@ def pdf_editor_token(imported, filename):
     """Turn one recognized PDF page into the same editable score state as MusicXML."""
     selection = MelodySelection(imported.notes)
     progression = ChordProgression.from_import(imported.measures, imported.harmonies)
-    return state_serializer().dumps({
-        "selection": selection.to_data(), "filename": filename, "filters": {},
-        "progression": progression.to_data(), "estimate_state": None,
-        "notation": imported.notation, "fingering": None, "tab_editor": None,
-        "arrangement": None, "project": None, "export_settings": export_settings.normalize(None),
-    })
+    return state_serializer().dumps(build_score_state(
+        selection, filename, progression=progression, notation=imported.notation))
 
 
 def pdf_tab_editor_token(document, filename, base=None):
@@ -61,7 +64,7 @@ def pdf_tab_editor_token(document, filename, base=None):
 
 def _tab_editor_state(token):
     try:
-        state = state_serializer().loads(token, max_age=8 * 60 * 60)
+        state = state_serializer().loads(token, max_age=STATE_MAX_AGE)
     except BadData as exc:
         raise ValueError('TAB編集の作業情報が無効または期限切れです。PDFからTABを再生成してください。') from exc
     if state.get('kind') != 'tab_editor':
@@ -80,6 +83,12 @@ def _tab_editor_token(state):
         "selected": state.get("selected"), "undo": state.get("undo", [])[-20:],
         "redo": state.get("redo", [])[-20:], "base": state.get("base"),
     })
+
+
+def _recognize_pdf_page(document, page_number):
+    """Recognize a PDF page and prepare preview and editor state."""
+    imported = recognize_page(document, page_number)
+    return imported, recognition_data(imported, page_number), pdf_editor_token(imported, document.file_name)
 
 
 @app.route('/tab-editor', methods=['GET', 'POST'])
@@ -202,6 +211,8 @@ def pdf_preview_page():
     rotation = 0
     editor_token = None
     tab_editor_token = None
+    recognition = None
+    tab_result = None
     if request.method == 'POST':
         try:
             action = request.form.get('action')
@@ -222,44 +233,11 @@ def pdf_preview_page():
                 selected = (pdf_preview.selected_pages(request.form.getlist('selected_pages'), len(document.pages))
                             if action == 'targets' else tuple(range(1, len(document.pages) + 1)))
                 if action == 'recognize':
-                    page_number = int(request.form.get('page', '1'))
-                    image = document.pages[page_number - 1].image
-                    imported = parse_score(omr.recognize_png(omr.png_from_data_url(image)))
-                    note_rows = [{
-                        'measure': note.measure, 'pitch': note.pitch,
-                        'start': str(note.start), 'duration': str(note.duration),
-                        'staff': {'1': '右手', '2': '左手'}.get(note.staff, '未指定'),
-                        'voice': note.voice or '未指定', 'confidence': None,
-                    } for note in imported.notes]
-                    recognition = {
-                        'page': page_number,
-                        'notes': note_rows,
-                        'measures': imported.measures,
-                        'warnings': imported.notation.get('warnings', []),
-                    }
-                    editor_token = pdf_editor_token(imported, document.file_name)
+                    imported, recognition, editor_token = _recognize_pdf_page(document, current)
                 if action == 'generate-tab':
-                    page_number = int(request.form.get('page', '1'))
-                    image = document.pages[page_number - 1].image
-                    imported = parse_score(omr.recognize_png(omr.png_from_data_url(image)))
-                    note_rows = [{
-                        'measure': note.measure, 'pitch': note.pitch,
-                        'start': str(note.start), 'duration': str(note.duration),
-                        'staff': {'1': '右手', '2': '左手'}.get(note.staff, '未指定'),
-                        'voice': note.voice or '未指定', 'confidence': None,
-                    } for note in imported.notes]
-                    recognition = {
-                        'page': page_number,
-                        'notes': note_rows,
-                        'measures': imported.measures,
-                        'warnings': imported.notation.get('warnings', []),
-                    }
-                    editor_token = pdf_editor_token(imported, document.file_name)
+                    imported, recognition, editor_token = _recognize_pdf_page(document, current)
                     capo_value = request.form.get('capo', 'auto')
                     capo = None if capo_value in ('', 'auto') else int(capo_value)
-                    key_changes = [change for change in imported.notation.get('changes', [])
-                                   if change.get('kind') == 'key' and change.get('start') == '0']
-                    key_fifths = key_changes[0].get('value', 0) if key_changes else 0
                     tab_result = build_pdf_tab(imported.notes,
                                                hand=request.form.get('hand', 'both'),
                                                mode=request.form.get('conversion_mode', 'auto'),
@@ -267,7 +245,7 @@ def pdf_preview_page():
                                                max_fret=int(request.form.get('max_fret', '20')),
                                                fingering_mode=request.form.get('fingering_mode', 'standard'),
                                                key_mode=request.form.get('key_mode', 'major'),
-                                               capo=capo, key_fifths=key_fifths,
+                                               capo=capo, key_fifths=key_fifths(imported.notation),
                                                chords=imported.harmonies)
                     tab_doc = tab_document.from_pipeline(
                         tab_result, [{"number": measure.number, "start": str(measure.start),
@@ -288,7 +266,7 @@ def pdf_preview_page():
         except (pdf_preview.PdfPreviewError, ValueError) as exc:
             error = str(exc)
     return render_template('pdf_preview.html', data=data, pdf_key=key, error=error,
-                           recognition=locals().get('recognition'), tab_result=locals().get('tab_result'),
+                           recognition=recognition, tab_result=tab_result,
                            editor_token=editor_token, tab_editor_token=tab_editor_token)
 
 
@@ -327,18 +305,12 @@ def render_page(*, selection=None, progression=None, notation=None, fingering_st
             notes=selection.notes,
             candidates=filter_notes(selection.notes, filters),
             options={field: filter_options(selection.notes, field) for field in FILTER_FIELDS},
-            state_token=state_serializer().dumps({
-                "selection": selection.to_data(), "filename": filename, "filters": filters,
-                "progression": progression.to_data() if progression is not None else None,
-                "estimate_state": estimate_state,
-                "notation": notation or {},
-                "fingering": fingering_state,
-                "tab_editor": tab_state,
-                "tab_document": tab_document_data,
-                "arrangement": arrangement_state,
-                "project": project_state,
-                "export_settings": output_settings,
-            }),
+            state_token=state_serializer().dumps(build_score_state(
+                selection, filename, filters=filters, progression=progression,
+                estimate_state=estimate_state, notation=notation,
+                fingering=fingering_state, tab_editor=tab_state,
+                tab_document=tab_document_data, arrangement=arrangement_state,
+                project=project_state, output_settings=output_settings)),
         )
     else:
         context["notes"] = None
@@ -383,7 +355,7 @@ def upload_too_large(error):
 @app.post('/project/download')
 def download_project():
     try:
-        state = state_serializer().loads(request.form.get('score_state', ''), max_age=8 * 60 * 60)
+        state = state_serializer().loads(request.form.get('score_state', ''), max_age=STATE_MAX_AGE)
         selection = MelodySelection.from_data(state['selection'])
         progression = ChordProgression.from_data(state['progression'])
         data = project.snapshot(selection, progression, state['notation'], state['fingering'],
@@ -416,7 +388,7 @@ def export_score(action):
         return 'Not found', 404
     token = request.form.get('score_state', '')
     try:
-        state = state_serializer().loads(token, max_age=8 * 60 * 60)
+        state = state_serializer().loads(token, max_age=STATE_MAX_AGE)
         if state.get('tab_document') is not None:
             document = tab_document.validate(state['tab_document'])
             if action == 'musicxml':
@@ -451,19 +423,6 @@ def export_score(action):
         return render_template('project_download_error.html', error=error), 400
 
 
-def restore_project(document):
-    data = document['data']
-    selection = MelodySelection.from_data(data['selection'])
-    progression = ChordProgression.from_data(data['progression'])
-    fingering, rows, _ = reconcile(selection, data['fingering'])
-    extra = data['arrangement']
-    if extra is not None:
-        extra = {**arrangement.create(selection, fingering, progression, rows), **extra}
-    metadata = {**document['project'], 'saved_digest': project.digest(data, document['project']['name'])}
-    metadata['current_digest'] = metadata['saved_digest']
-    return selection, progression, fingering, extra, metadata
-
-
 @app.route("/", methods=["GET", "POST"])
 @app.post('/project/open', endpoint='open_project')
 def index():
@@ -493,26 +452,20 @@ def index():
         mode = 'project_open' if request.path == '/project/open' else request.form.get("mode", "frets")
 
         try:
-            token = request.form.get("score_state")
-            if token:
-                try:
-                    state = state_serializer().loads(token, max_age=8 * 60 * 60)
-                except BadData as exc:
-                    if mode not in ("musicxml", "project_open"):
-                        raise ValueError("作業情報が無効または期限切れです。楽譜を再度読み込んでください。") from exc
-                else:
-                    selection = MelodySelection.from_data(state["selection"])
-                    filename, filters = state["filename"], state["filters"]
-                    if state.get("progression") is not None:
-                        progression = ChordProgression.from_data(state["progression"])
-                    estimate_state = state.get("estimate_state")
-                    notation = state.get("notation", {})
-                    fingering_state = state.get("fingering")
-                    tab_state = state.get("tab_editor")
-                    tab_document_data = state.get("tab_document")
-                    arrangement_state = state.get("arrangement")
-                    project_state = state.get("project")
-                    output_settings = state.get("export_settings")
+            state = decode_score_state(state_serializer(), request.form.get("score_state"), mode)
+            if state:
+                restored = restore_score_state(state)
+                selection = restored["selection"]
+                filename, filters = restored["filename"], restored["filters"]
+                progression = restored["progression"]
+                estimate_state = restored["estimate_state"]
+                notation = restored["notation"]
+                fingering_state = restored["fingering_state"]
+                tab_state = restored["tab_state"]
+                tab_document_data = restored["tab_document_data"]
+                arrangement_state = restored["arrangement_state"]
+                project_state = restored["project_state"]
+                output_settings = restored["output_settings"]
             if mode == "musicxml":
                 uploaded = request.files.get("musicxml")
                 if uploaded is None or not uploaded.filename:
@@ -543,7 +496,7 @@ def index():
                 if uploaded is None or not uploaded.filename:
                     raise ValueError('プロジェクトファイルを選択してください。')
                 document = project.loads(uploaded.read(project.MAX_PROJECT_BYTES + 1))
-                restored = restore_project(document)
+                restored = project.restore(document)
                 if selection is not None and request.form.get('replace_current') != 'yes':
                     raise ValueError('現在の作業を置き換える確認欄にチェックしてください。')
                 selection, progression, fingering_state, arrangement_state, project_state = restored
@@ -570,9 +523,6 @@ def index():
             elif mode == 'solo_tab':
                 if selection is None:
                     raise ValueError('先にMusicXMLファイルを読み込んでください。')
-                key_changes = [change for change in notation.get('changes', [])
-                               if change.get('kind') == 'key' and str(change.get('start')) in ('0', '0/1')]
-                key_fifths = key_changes[0].get('value', 0) if key_changes else 0
                 capo_value = request.form.get('capo', 'auto')
                 solo_result = build_solo_tab(
                     selection.notes,
@@ -582,7 +532,7 @@ def index():
                     max_fret=request.form.get('max_fret', '20'),
                     fingering_mode=request.form.get('fingering_mode', 'standard'),
                     capo=None if capo_value in ('', 'auto') else capo_value,
-                    key_fifths=key_fifths,
+                    key_fifths=key_fifths(notation),
                     key_mode=request.form.get('key_mode', 'major'),
                     chords=progression.events if progression is not None else (),
                 )

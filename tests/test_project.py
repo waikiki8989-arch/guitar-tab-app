@@ -59,6 +59,21 @@ def test_edited_project_preserves_fractional_time_sources_locks_and_arrangement(
     assert (f, arr, selection.to_data(), p.to_data()) == original
 
 
+def test_restore_rebuilds_editable_state_and_saved_digest():
+    doc = document(extra=True)
+
+    restored = project.restore(doc)
+
+    selection, progression, fingering, arrangement_state, metadata = restored
+    assert isinstance(selection, MelodySelection)
+    assert isinstance(progression, ChordProgression)
+    assert fingering['max_fret'] == 24
+    assert arrangement_state is not None
+    assert set(arrangement_state) >= {'baseline', 'notes', 'next_id'}
+    assert metadata['saved_digest'] == project.digest(doc['data'], doc['project']['name'])
+    assert metadata['current_digest'] == metadata['saved_digest']
+
+
 @pytest.mark.parametrize('path,value', [
     (('format',), 'other'), (('version',), 999), (('version',), True),
     (('project', 'name'), ''), (('project', 'created_at'), 'yesterday'),
