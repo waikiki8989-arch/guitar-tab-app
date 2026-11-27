@@ -60,8 +60,11 @@ def test_pdf_upload_page_accepts_japanese_file_name():
     )
 
     assert response.status_code == 200
-    assert "楽譜_日本語.pdf" in response.get_data(as_text=True)
-    assert "2ページ" in response.get_data(as_text=True)
+    html = response.get_data(as_text=True)
+    assert "楽譜_日本語.pdf" in html
+    assert "2ページ" in html
+    assert html.index('id="pdf-upload-heading"') < html.index('id="pdf-generation-heading"')
+    assert html.index('id="pdf-generation-heading"') < html.index('id="pdf-tab-generate-button"')
 
 
 def test_pdf_upload_rejects_non_pdf():

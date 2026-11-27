@@ -13,6 +13,7 @@ from guitar_tab.score.musicxml_parser import MAX_XML_BYTES, parse_score
 from guitar_tab.score.score_preview import build_preview
 from guitar_tab.guitar.fingering import reconcile, apply_action
 from guitar_tab.editor.tab_score import editor_state, edit, build_tab_preview
+from guitar_tab.editor import score_commands
 import guitar_tab.guitar.arrangement as arrangement
 from guitar_tab.guitar.arrangement_score import build_arrangement_preview
 import guitar_tab.output.project as project
@@ -110,14 +111,8 @@ def dedicated_tab_editor():
             error = str(exc)
     elif request.method == 'POST':
         error = 'TAB編集の作業情報がありません。PDFからTABを生成してください。'
-    score_xml = None
-    if state:
-        try:
-            score_xml = tab_document.to_musicxml(state['tab_document'], state.get('title', 'TAB編集'))
-        except ValueError as exc:
-            error = str(exc)
     return render_template('dedicated_tab_editor.html', state=state, state_token=token, error=error,
-                           layout=tab_document.layout(state['tab_document']) if state else (), score_xml=score_xml)
+                           layout=tab_document.layout(state['tab_document']) if state else ())
 
 
 def _command_values(command):
@@ -160,7 +155,6 @@ def tab_command():
         state, token = _apply_tab_editor_action(state, command)
         document = state['tab_document']
         return jsonify(document=document, playback_events=tab_document.playback_events(document),
-                       musicxml=tab_document.to_musicxml(document, state.get('title', 'TAB編集')),
                        selected=state.get('selected'), state_token=token, warnings=[])
     except (BadData, KeyError, TypeError, ValueError) as exc:
         return jsonify(error=str(exc)), 400
@@ -198,6 +192,53 @@ def tab_editor_project():
                          download_name=project.filename(metadata['name']))
     except (BadData, KeyError, TypeError, ValueError) as exc:
         return jsonify(error=str(exc)), 400
+
+
+@app.post('/api/score/command')
+def score_command():
+    """Apply one validated main-editor command without a page reload."""
+    payload = request.get_json(silent=True) or {}
+    try:
+        state = state_serializer().loads(payload.get('score_state', ''), max_age=STATE_MAX_AGE)
+        if state.get('kind') == 'tab_editor':
+            raise ValueError('専用TAB編集の状態はメイン楽譜編集APIでは扱えません。')
+        updated, history, result = score_commands.apply(
+            state, payload.get('command'), state.get('command_history'))
+        selection = MelodySelection.from_data(updated['selection'])
+        progression = ChordProgression.from_data(updated['progression'])
+        data = project.snapshot(selection, progression, updated.get('notation', {}), updated.get('fingering'),
+                                updated.get('arrangement'), updated.get('filename', 'guitar-tab'),
+                                updated.get('export_settings'), updated.get('tab_document'))
+        updated['project'] = project.track(data, updated.get('project'))
+        updated['command_history'] = history
+        token = state_serializer().dumps(updated)
+        preview = None
+        preview_error = None
+        try:
+            fingering, rows, problem = reconcile(selection, updated.get('fingering'))
+            if problem:
+                preview_error = problem
+            elif rows and updated.get('arrangement') is not None:
+                preview = build_arrangement_preview(
+                    selection, progression, updated.get('notation'), fingering, rows,
+                    updated['arrangement'], updated.get('filename', 'ギター譜'))
+            elif rows:
+                preview = build_tab_preview(
+                    selection, progression, updated.get('notation'), fingering, rows,
+                    updated.get('filename', 'ギター譜'))
+            else:
+                preview = build_preview(selection, progression, updated.get('notation'),
+                                        updated.get('filename', 'メロディーとコード'))
+        except ValueError as exc:
+            preview_error = str(exc)
+        return jsonify(state_token=token, result=result, history=history,
+                       selection=updated['selection'], progression=updated['progression'],
+                       fingering=updated.get('fingering'), arrangement=updated.get('arrangement'),
+                       project=updated['project'], preview=preview, preview_error=preview_error)
+    except (BadData, KeyError, TypeError, ValueError) as exc:
+        message = ('作業情報が無効または期限切れです。楽譜を再度読み込んでください。'
+                   if isinstance(exc, BadData) else str(exc))
+        return jsonify(error=message), 400
 
 
 @app.route('/pdf', methods=['GET', 'POST'])
@@ -272,7 +313,7 @@ def pdf_preview_page():
 
 def render_page(*, selection=None, progression=None, notation=None, fingering_state=None, tab_state=None,
                 tab_document_data=None, arrangement_state=None, estimate_state=None, project_state=None,
-                output_settings=None, filename="", filters=None, solo_result=None, **context):
+                output_settings=None, command_history=None, filename="", filters=None, solo_result=None, **context):
     output_settings = export_settings.normalize(output_settings)
     filters = filters or {}
     fingering_rows, fingering_error = (), None
@@ -310,7 +351,8 @@ def render_page(*, selection=None, progression=None, notation=None, fingering_st
                 estimate_state=estimate_state, notation=notation,
                 fingering=fingering_state, tab_editor=tab_state,
                 tab_document=tab_document_data, arrangement=arrangement_state,
-                project=project_state, output_settings=output_settings)),
+                project=project_state, output_settings=output_settings,
+                command_history=command_history)),
         )
     else:
         context["notes"] = None
@@ -340,6 +382,7 @@ def render_page(*, selection=None, progression=None, notation=None, fingering_st
                            arrangement_form=arrangement_form, arrangement_roles=arrangement.ROLES,
                            project_state=project_state, output_settings=output_settings,
                            project_dirty=bool(project_state and project_state['current_digest'] != project_state['saved_digest']),
+                           command_history=command_history,
                            tab_state=tab_state,
                            tab_selected=next((r for r in fingering_rows if tab_state and r["note"].note_id == tab_state["selected"]), None),
                            fingering_state=fingering_state, fingering_rows=fingering_rows, fingering_error=fingering_error,
@@ -439,6 +482,7 @@ def index():
     arrangement_state = None
     project_state = None
     output_settings = None
+    command_history = None
     estimate_state = None
     estimate_form = None
     chord_form = {"event_id": "", "symbol_name": "", "measure_id": "", "offset": "0"}
@@ -466,6 +510,7 @@ def index():
                 arrangement_state = restored["arrangement_state"]
                 project_state = restored["project_state"]
                 output_settings = restored["output_settings"]
+                command_history = restored["command_history"]
             if mode == "musicxml":
                 uploaded = request.files.get("musicxml")
                 if uploaded is None or not uploaded.filename:
@@ -674,6 +719,7 @@ def index():
         arrangement_state=arrangement_state,
         project_state=project_state,
         output_settings=output_settings,
+        command_history=command_history,
         estimate_state=estimate_state,
         estimate_form=estimate_form,
         chord_form=chord_form,

@@ -68,6 +68,26 @@ def test_manual_choice_lock_recalculation_and_tie_group_changes():
     assert all(not r['locked'] for r in reconcile(melody, state)[1])
 
 
+def test_manual_choice_can_use_a_valid_position_outside_recommendations():
+    melody = selection()
+    state, rows, _ = reconcile(melody)
+    row = rows[1]
+    outside = next(position for position in row['all_positions']
+                   if position not in row['recommended_positions'])
+
+    assert outside not in row['recommended_positions']
+    state = apply_action(melody, state, 'choose', {
+        'note_id': row['note'].note_id,
+        'position': f'{outside[0]}:{outside[1]}',
+        'lock': 'yes',
+    })
+
+    updated = next(item for item in reconcile(melody, state)[1]
+                   if item['note'].note_id == row['note'].note_id)
+    assert updated['position'] == outside
+    assert state['locks'][row['note'].note_id]['position'] == list(outside)
+
+
 @pytest.mark.parametrize('limit,octave', [(5, 0), (24, 1), (24, -1)])
 def test_invalid_lock_is_not_silently_replaced_and_can_be_reselected(limit, octave):
     melody = selection()

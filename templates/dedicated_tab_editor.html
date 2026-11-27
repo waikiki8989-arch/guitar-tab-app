@@ -14,7 +14,20 @@
     {% if state %}
     <p>PDFから生成したTABを直接編集できます。標準チューニング、0〜24フレット、正確な分数の時間情報を使用します。</p>
     <div id="dedicated-tab-editor" data-score-state="{{ state_token }}">
+        <section class="dedicated-edit-guide" aria-labelledby="dedicated-edit-guide-heading">
+            <h2 id="dedicated-edit-guide-heading">編集の流れ</h2>
+            <ol>
+                <li>TAB譜の数字をクリックして音符を選択</li>
+                <li>下の「音符編集」で弦・フレット・音価を変更</li>
+                <li>「変更を確定」を押してTAB譜へ反映</li>
+            </ol>
+            <p>再生中は赤い縦線がTAB譜の演奏位置を追従します。</p>
+        </section>
         <div class="dedicated-toolbar" aria-label="TAB編集ツール">
+            <label class="dedicated-tempo-control" for="tab-document-bpm">BPM
+                <input id="tab-document-bpm" type="number" min="30" max="300" step="1" value="{{ state.tab_document.bpm }}" inputmode="numeric" aria-describedby="tab-document-bpm-help">
+            </label>
+            <button type="button" id="tab-document-bpm-apply">BPMを反映</button>
             <button type="button" data-command="save" id="tab-document-save">保存</button>
             <button type="button" data-command="undo" id="tab-document-undo">元に戻す</button>
             <button type="button" data-command="redo" id="tab-document-redo">やり直す</button>
@@ -23,35 +36,39 @@
             <button type="button" data-command="download-xml" id="tab-document-xml">MusicXML出力</button>
             <button type="button" id="tab-document-print">印刷</button>
         </div>
+        <p id="tab-document-bpm-help" class="dedicated-tempo-help">30〜300の範囲で、四分音符の1分あたりの拍数を指定します。</p>
         <p id="tab-document-status" role="status">音符を選択してください。</p>
-        <section class="dedicated-score-workspace" aria-labelledby="dedicated-score-heading">
-            <h2 id="dedicated-score-heading">TAB譜</h2>
-            <p id="dedicated-score-status" role="status">音符をクリックして編集する音符を選択してください。</p>
-            <div id="dedicated-score-sheet" class="dedicated-score-sheet" role="region" aria-label="TAB譜の表示"></div>
-        </section>
         <div class="dedicated-editor-grid">
             <section class="dedicated-tab-panel" aria-labelledby="dedicated-tab-heading">
                 <h2 id="dedicated-tab-heading">TAB譜表示</h2>
-                {% for measure in layout %}
-                <div class="dedicated-measure" data-measure="{{ measure.number }}">
-                    <strong class="dedicated-measure-label">小節 {{ measure.number }}</strong>
-                    <div class="dedicated-tab-lines">
-                        {% for string in [1,2,3,4,5,6] %}
-                        <div class="dedicated-tab-line"><span class="dedicated-string-label">{{ {1:'e',2:'B',3:'G',4:'D',5:'A',6:'E'}[string] }}|</span>
-                        {% for column in measure.columns %}<span class="dedicated-tab-cell">{% for event in column.events if event.string == string or (event.rest and string == 1) or (not event.rest and event.string is none and string == 1) %}<button type="button" class="dedicated-tab-event{% if event.event_id == state.selected %} selected{% endif %}{% if event.rest %} rest{% endif %}{% if not event.rest and event.string is none %} missing{% endif %}" data-event-id="{{ event.event_id }}" aria-label="{{ event.event_id }}・{{ string }}弦・{{ event.fret if event.fret is not none else ('未変換' if not event.rest else '休符') }}">{{ '𝄽' if event.rest else ('×' if event.string is none else event.fret) }}</button>{% else %}-{% endfor %}</span>{% endfor %}</div>
-                    {% endfor %}
+                <p class="dedicated-tab-help">小節は横方向に並んでいます。数字をクリックすると音符を編集できます。</p>
+                <div id="dedicated-tab-scroll" class="dedicated-tab-scroll" role="region" aria-label="TAB譜表示（横スクロール可能）" tabindex="0">
+                    <div class="dedicated-tab-measures">
+                        {% for measure in layout %}
+                        <div class="dedicated-measure" data-measure="{{ measure.number }}">
+                            <strong class="dedicated-measure-label">小節 {{ measure.number }}</strong>
+                            <div class="dedicated-tab-lines">
+                                {% for string in [1,2,3,4,5,6] %}
+                                <div class="dedicated-tab-line"><span class="dedicated-string-label">{{ {1:'e',2:'B',3:'G',4:'D',5:'A',6:'E'}[string] }}|</span>
+                                {% for column in measure.columns %}<span class="dedicated-tab-cell">{% for event in column.events if event.string == string or (event.rest and string == 1) or (not event.rest and event.string is none and string == 1) %}<button type="button" class="dedicated-tab-event{% if event.event_id == state.selected %} selected{% endif %}{% if event.rest %} rest{% endif %}{% if not event.rest and event.string is none %} missing{% endif %}" data-event-id="{{ event.event_id }}" data-start="{{ column.start }}" aria-label="{{ event.event_id }}・開始{{ column.start }}・{{ string }}弦・{{ event.fret if event.fret is not none else ('未変換' if not event.rest else '休符') }}">{{ '𝄽' if event.rest else ('×' if event.string is none else event.fret) }}</button>{% else %}-{% endfor %}</span>{% endfor %}</div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endfor %}
                     </div>
+                    <div id="tab-playback-cursor-tab" class="tab-playback-cursor tab-playback-cursor-tab" aria-hidden="true"></div>
                 </div>
-                {% endfor %}
             </section>
             <aside class="dedicated-inspector" aria-labelledby="dedicated-inspector-heading">
                 <h2 id="dedicated-inspector-heading">音符編集</h2>
-                <p id="tab-selected-label">未選択</p>
+                <p id="tab-selected-label" class="tab-selected-label">未選択：TAB譜の数字をクリックしてください。</p>
+                <fieldset class="dedicated-edit-fieldset"><legend>選択音符の編集</legend>
                 <label>弦 <select id="tab-document-string"><option value="1">1弦</option><option value="2">2弦</option><option value="3">3弦</option><option value="4">4弦</option><option value="5">5弦</option><option value="6">6弦</option></select></label>
                 <label>フレット <input id="tab-document-fret" type="number" min="0" max="24" inputmode="numeric"></label>
                 <label>音価 <select id="tab-document-duration"><option value="4">全音符</option><option value="2">2分音符</option><option value="1" selected>4分音符</option><option value="1/2">8分音符</option><option value="1/4">16分音符</option><option value="3/2">付点2分音符</option><option value="3/4">付点4分音符</option></select></label>
                 <div class="button-row"><button type="button" id="tab-document-apply">変更を確定</button><button type="button" id="tab-document-delete">削除</button></div>
                 <button type="button" id="tab-document-rest">選択音符を休符にする</button>
+                </fieldset>
                 <h3>音符追加</h3>
                 <label>開始位置 <input id="tab-document-add-start" value="0" pattern="[0-9]+(/[0-9]+)?"></label>
                 <label>音価 <input id="tab-document-add-duration" value="1" pattern="[0-9]+(/[0-9]+)?"></label>
@@ -72,9 +89,7 @@
             </div>
             <div class="guitar-fretboard-scroll"><div id="guitar-fretboard" class="guitar-fretboard"></div></div>
         </section>
-        <script id="tab-score-xml" type="application/json">{{ score_xml|tojson }}</script>
         <script id="tab-document-data" type="application/json">{{ state.tab_document|tojson }}</script>
-        <script defer src="{{ url_for('static', filename='vendor/opensheetmusicdisplay-2.1.2.min.js') }}"></script>
         <script defer src="{{ url_for('static', filename='dedicated_tab_editor.js') }}"></script>
     </div>
     {% else %}

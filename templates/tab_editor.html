@@ -2,7 +2,7 @@
     <p>ギター五線譜は記譜より1オクターブ低く鳴ります。TABは上から1弦、下が6弦です。
         変換設定のオクターブ移動とは別の記譜上の差です。</p>
     <p>TAB下の「4分」「2分」などは音価、末尾の「·」は付点です。三連符は譜面の「3」で示します。</p>
-    <p>TABまたは五線譜の音符を選び、同じ実音の別運指へ変更できます。変更は固定運指として反映します。</p>
+    <p>TABまたは五線譜の音符を選び、同じ実音の別運指へ変更できます。おすすめ以外の有効な弦・フレット位置も選択できます。変更は固定運指として反映します。</p>
     <div class="score-view-controls" aria-label="譜面表示設定">
         <span>表示倍率</span>
         <button type="button" id="score-zoom-out">縮小</button>
@@ -10,6 +10,7 @@
         <button type="button" id="score-zoom-in">拡大</button>
         <output id="score-zoom-value" for="score-zoom-out score-zoom-reset score-zoom-in">100%</output>
     </div>
+    {% include 'fretboard_editor.html' %}
     <form method="post" action="{{ url_for('index') }}" id="tab-select-form">
         <input type="hidden" name="mode" value="tab_editor">
         <input type="hidden" name="score_state" value="{{ state_token }}">
@@ -29,9 +30,29 @@
             {% if tab_selected.position %}TAB {{ tab_selected.position[0] }}弦 {{ tab_selected.position[1] }}フレット・物理フレット{{ tab_selected.position[1] }}{% else %}未変換{% endif %}／
             カポなし／{{ '固定あり' if tab_selected.locked else '固定なし' }}</p>
         {% if tab_selected.reason %}<p class="error">{{ tab_selected.reason }}</p>{% endif %}
-        {% if tab_selected.candidates %}
-        <label for="tab-position">同じ実音の運指候補</label>
-        <select name="position" id="tab-position">{% for p in tab_selected.candidates %}<option value="{{ p[0] }}:{{ p[1] }}" {% if p == tab_selected.position %}selected{% endif %}>{{ p[0] }}弦 {{ p[1] }}フレット</option>{% endfor %}</select>
+        {% if tab_selected.all_positions %}
+        <label for="tab-position">同じ実音の運指位置</label>
+        <select name="position" id="tab-position">
+            <optgroup label="自動選択のおすすめ">
+            {% for p in tab_selected.recommended_positions %}<option value="{{ p[0] }}:{{ p[1] }}" {% if p == tab_selected.position %}selected{% endif %}>{{ p[0] }}弦 {{ p[1] }}フレット</option>{% endfor %}
+            </optgroup>
+            {% set other_positions = tab_selected.all_positions|reject('in', tab_selected.recommended_positions)|list %}
+            {% if other_positions %}<optgroup label="おすすめ以外の有効位置（選択可能）">
+            {% for p in other_positions %}<option value="{{ p[0] }}:{{ p[1] }}" {% if p == tab_selected.position %}selected{% endif %}>{{ p[0] }}弦 {{ p[1] }}フレット</option>{% endfor %}
+            </optgroup>{% endif %}
+        </select>
+        <small class="fingering-choice-help">おすすめ {{ tab_selected.recommended_positions|length }}件 / 選択可能 {{ tab_selected.all_positions|length }}件</small>
+        <div class="fingering-position-palette" aria-label="弦・フレット位置を直接選択">
+            <span class="fingering-palette-label">位置を直接選択</span>
+            <div class="fingering-position-buttons">
+                {% for p in tab_selected.all_positions %}
+                    <button type="button" class="fingering-position-button{% if p in tab_selected.recommended_positions %} recommended{% endif %}{% if p == tab_selected.position %} selected{% endif %}"
+                            data-fingering-position="{{ p[0] }}:{{ p[1] }}"
+                            aria-label="{{ p[0] }}弦 {{ p[1] }}フレットを選択">{{ p[0] }}弦 {{ p[1] }}f</button>
+                {% endfor %}
+            </div>
+            <small class="fingering-choice-help">濃い色は自動計算のおすすめです。どの有効位置も選択できます。</small>
+        </div>
         <button name="tab_action" value="choose">TABの運指を変更・固定</button>
         {% endif %}
         {% if tab_selected.locked %}<button name="tab_action" value="unlock">TABの固定を解除</button>{% endif %}

@@ -20,7 +20,8 @@
             </select>
             <button name="fingering_action" value="calculate">設定を反映・運指を再計算</button>
         </form>
-        <p>前後のフレット移動・弦移動が少ない候補を自動選択します。弾きやすさを保証するものではありません。
+        <p>前後のフレット移動・弦移動が少ない位置を自動でおすすめします。弾きやすさを保証するものではありません。
+            おすすめ以外でも、音高と設定に合うすべての弦・フレット位置を選択できます。
             手動変更を再計算後も残すには固定してください。タイの変更・固定・解除はつながる音全体に反映します。</p>
         <div class="score-table fingering-table" tabindex="0" role="region" aria-label="運指一覧（横スクロール可能）">
             <table>
@@ -39,16 +40,27 @@
                                 <input type="hidden" name="mode" value="fingering">
                                 <input type="hidden" name="score_state" value="{{ state_token }}">
                                 <input type="hidden" name="note_id" value="{{ row.note.note_id }}">
-                                {% if row.candidates %}
-                                    <label for="position-{{ row.note.note_id }}">{{ row.note.pitch }}・開始{{ row.note.start }}の候補</label>
+                                {% if row.all_positions %}
+                                    <label for="position-{{ row.note.note_id }}">{{ row.note.pitch }}・開始{{ row.note.start }}の運指位置</label>
                                     <select id="position-{{ row.note.note_id }}" name="position">
-                                        {% for position in row.candidates %}
+                                        <optgroup label="自動選択のおすすめ">
+                                        {% for position in row.recommended_positions %}
                                             <option value="{{ position[0] }}:{{ position[1] }}" {% if position == row.position %}selected{% endif %}>{{ position[0] }}弦 {{ position[1] }}フレット</option>
                                         {% endfor %}
+                                        </optgroup>
+                                        {% set other_positions = row.all_positions|reject('in', row.recommended_positions)|list %}
+                                        {% if other_positions %}
+                                        <optgroup label="おすすめ以外の有効位置（選択可能）">
+                                        {% for position in other_positions %}
+                                            <option value="{{ position[0] }}:{{ position[1] }}" {% if position == row.position %}selected{% endif %}>{{ position[0] }}弦 {{ position[1] }}フレット</option>
+                                        {% endfor %}
+                                        </optgroup>
+                                        {% endif %}
                                     </select>
+                                    <small class="fingering-choice-help">おすすめ {{ row.recommended_positions|length }}件 / 選択可能 {{ row.all_positions|length }}件</small>
                                     <label><input type="checkbox" name="lock" value="yes" {% if row.locked %}checked{% endif %}>この運指を固定する</label>
                                     <button name="fingering_action" value="choose">運指を反映</button>
-                                {% else %}<p>候補なし</p>{% endif %}
+                                {% else %}<p>音高と設定に合う位置がありません。</p>{% endif %}
                                 {% if row.locked %}<button name="fingering_action" value="unlock">固定を解除</button>{% endif %}
                             </form>
                         </td>

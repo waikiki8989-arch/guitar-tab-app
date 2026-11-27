@@ -14,7 +14,7 @@ STATE_REPLACE_MODES = {"musicxml", "project_open"}
 
 def build(selection, filename, *, filters=None, progression=None, estimate_state=None,
           notation=None, fingering=None, tab_editor=None, tab_document=None,
-          arrangement=None, project=None, output_settings=None):
+          arrangement=None, project=None, output_settings=None, command_history=None):
     """Build the common serialized state used by score editing pages."""
     return {
         "selection": selection.to_data(),
@@ -29,6 +29,7 @@ def build(selection, filename, *, filters=None, progression=None, estimate_state
         "arrangement": arrangement,
         "project": project,
         "export_settings": export_settings.normalize(output_settings),
+        "command_history": command_history,
     }
 
 
@@ -60,4 +61,5 @@ def restore(state):
         "arrangement_state": state.get("arrangement"),
         "project_state": state.get("project"),
         "output_settings": state.get("export_settings"),
+        "command_history": state.get("command_history"),
     }

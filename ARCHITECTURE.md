@@ -10,7 +10,7 @@ guitar_tab/
 ├── input/    MusicXML・PDF・OMR
 ├── score/    楽譜・コード・メロディー・表示
 ├── guitar/   ギター変換・運指・編曲・TAB生成
-├── editor/   TAB編集・編集履歴
+├── editor/   楽譜コマンド・TAB編集・編集履歴
 ├── output/   プロジェクト保存・MusicXML出力
 └── web/      Web画面用の状態管理
 ```
@@ -111,14 +111,31 @@ MusicXML、PDF、OMR画像を読み込みます。
 
 MusicXMLとPDFの入力は、最終的に共通のソロギターパイプラインへ合流します。
 
-### 8. TAB編集
+### 8. 楽譜編集コマンドとTAB編集
 
-弦・フレットの変更、運指固定、選択、Undo/Redo、TAB編集用ドキュメントを担当します。
+メイン楽譜編集の共通コマンド、弦・フレットの変更、運指固定、選択、Undo/Redo、TAB編集用ドキュメントを担当します。
 
+- `guitar_tab/editor/score_commands.py`
 - `guitar_tab/editor/tab_score.py`
 - `guitar_tab/editor/tab_document.py`
+- `POST /api/score/command`
 
-編集履歴や固定情報は、元の楽譜データとは別に保持します。
+音価・開始位置・タイ・音符分割・音符結合・運指・コード・伴奏音を、検証済みのコマンドとして処理します。
+共通のUndo/Redo履歴は署名済みWeb編集状態に保持し、プロジェクトJSONには一時的な操作履歴を保存しません。
+
+第三段階では、6弦×フレットのフレットボードを表示し、有効位置・おすすめ位置・仮選択・固定を同じ編集状態へ反映します。
+第四段階では、コードチップとTAB上のベース・伴奏音を横型楽譜ワークスペースのインスペクタから直接選択します。
+第五段階では、音価ドラッグ、楽譜上の追加位置指定、コード・伴奏音の追加位置指定、Undo/Redoなどのキーボード操作を提供します。
+入力値は従来のフォームと同じ `POST /api/score/command` を通り、コード・伴奏音・リズム編集で共通の履歴を使います。
+
+- `templates/score_direct_editor.html`
+- `templates/fretboard_editor.html`
+- `static/score_direct_editor.js`
+- `static/fretboard_editor.js`
+- `static/score_editor.js` のドラッグ・ショートカット処理
+- `guitar_tab/score/score_preview.py` の `chord_map` / `note_map`
+- `guitar_tab/editor/tab_document.py` の標準譜・TAB同期MusicXMLとBPM出力
+- `templates/dedicated_tab_editor.html` / `static/dedicated_tab_editor.js` のTAB横表示・BPM編集・再生カーソル・ギター音試聴
 
 ### 9. 表示・再生
 
@@ -126,6 +143,8 @@ MusicXMLとPDFの入力は、最終的に共通のソロギターパイプライ
 
 - `guitar_tab/score/score_preview.py`
 - `static/score_player.js`
+- `static/score_editor.js`
+- `static/score_direct_editor.js`
 - `static/tab_editor.js`
 - `static/dedicated_tab_editor.js`
 - `static/score_print.js`
@@ -196,6 +215,7 @@ TABドキュメント / プレビュー / 出力XML
 | メロディー選択 | `tests/test_melody.py`, `tests/test_melody_app.py` |
 | 運指・弦フレット | `tests/test_fingering.py`, `tests/test_fingering_optimization.py`, `tests/test_string_fret_candidates.py` |
 | 編曲・TAB生成 | `tests/test_arrangement.py`, `tests/test_solo_guitar_pipeline.py`, `tests/test_tab_score.py` |
+| 共通編集コマンド | `tests/test_score_commands.py`, `tests/test_score_command_app.py` |
 | プロジェクト保存 | `tests/test_project.py`, `tests/test_project_app.py` |
 | MusicXML出力 | `tests/test_score_export.py` |
 | PDF・OMR | `tests/test_pdf_preview.py`, `tests/test_omr.py`, `tests/test_pdf_to_tab_pipeline.py` |

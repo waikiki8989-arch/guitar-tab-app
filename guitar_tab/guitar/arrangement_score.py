@@ -5,7 +5,7 @@ from math import lcm
 from xml.etree import ElementTree as ET
 
 from .arrangement import COLORS, ROLES, extra_notes, melody_notes, ArrangementNote
-from .fingering import pitch_info
+from .fingering import pitch_info, positions
 from ..score.melody import MelodySelection
 from ..score.musicxml_parser import ScoreNote
 from ..score.score_preview import child
@@ -40,6 +40,8 @@ def build_arrangement_preview(selection, progression, notation, fingering, rows,
             lane_rows.append({'note': source, 'guitar_pitch': n.pitch, 'midi': str(n.midi),
                               'guitar_written_pitch': pitch_info(n.pitch, 1)[0], 'role': n.role,
                               'position': (n.string, n.fret) if n.string is not None else None,
+                              'all_positions': positions(n.midi, fingering['max_fret']),
+                              'recommended_positions': ((n.string, n.fret),) if n.string is not None else (),
                               'reason': 'メロディーの運指が未変換です。'})
         notes = tuple(r['note'] for r in lane_rows)
         lane_selection = MelodySelection(notes, frozenset(n.note_id for n in notes), True)

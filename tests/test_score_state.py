@@ -56,7 +56,7 @@ def test_build_uses_one_schema_for_score_editor_state():
     assert set(state) == {
         "selection", "filename", "filters", "progression", "estimate_state",
         "notation", "fingering", "tab_editor", "tab_document", "arrangement",
-        "project", "export_settings",
+        "project", "export_settings", "command_history",
     }
     assert state["filename"] == "sample.musicxml"
     assert state["filters"] == {}

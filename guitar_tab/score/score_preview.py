@@ -54,10 +54,23 @@ def build_preview(selection, progression, notation=None, title='メロディー�
 
     events = [{'start': float(s.start), 'end': float(s.end), 'midi': int(s.midi), 'channel': 'melody'} for s in sounds]
     chord_labels = {}
+    chord_map = []
     for start, finish, group in progression.segments:
         if not group:
             continue
         chord_labels[start] = ' / '.join(event.symbol.name for event in group)
+        measure = progression.measure_at(start)
+        for event in group:
+            chord_map.append({
+                'event_id': event.event_id,
+                'name': event.symbol.name,
+                'start': float(start),
+                'end': float(finish),
+                'measure': measure.number,
+                'offset': str(start - measure.start),
+                'source': event.source,
+                'supported': event.symbol.supported,
+            })
         if len(group) > 1:
             warnings.append(f'開始位置{start}のコードは競合しているため、伴奏を再生しません。')
             continue
@@ -172,9 +185,17 @@ def build_preview(selection, progression, notation=None, title='メロディー�
         _mark_tuplets(triplet_notes)
     tempos = [{'start': float(start), 'bpm': float(Fraction(value))}
               for (kind, start), value in sorted(changes.items(), key=lambda item: item[0][1]) if kind == 'tempo']
+    note_map = [{
+        'note_id': note.note_id, 'start': float(note.start), 'end': float(note.start + note.duration),
+        'pitch': note.pitch, 'duration': str(note.duration), 'tie': note.tie, 'dots': note.dots,
+        'measure': note.measure, 'voice': note.voice, 'tuplet_actual': note.tuplet_actual,
+        'tuplet_normal': note.tuplet_normal,
+    } for note in notes]
     return {'xml': tostring(xml, encoding='unicode', xml_declaration=True), 'events': sorted(events, key=lambda event: event['start']),
             'tempos': tempos, 'end': float(end), 'warnings': list(dict.fromkeys(warnings)),
-            'measures': [{'number': m.number, 'start': float(m.start), 'end': float(m.start + m.duration)} for m in progression.measures]}
+            'measures': [{'measure_id': m.measure_id, 'number': m.number, 'start': float(m.start),
+                          'end': float(m.start + m.duration)} for m in progression.measures],
+            'note_map': note_map, 'chord_map': chord_map}
 
 
 def _mark_tuplets(notes):

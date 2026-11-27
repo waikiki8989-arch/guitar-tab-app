@@ -1,0 +1,61 @@
+<section class="score-direct-editor" id="score-direct-editor"
+         data-score-state="{{ state_token }}"
+         aria-labelledby="score-direct-editor-heading">
+    <div class="rhythm-editor-heading">
+        <span class="eyebrow">直接編集</span>
+        <h3 id="score-direct-editor-heading">コード・伴奏インスペクタ</h3>
+    </div>
+    <p class="score-direct-help">楽譜上のコードチップ、またはベース・伴奏音を選択して編集できます。</p>
+    <div class="button-row score-direct-tabs" role="tablist" aria-label="直接編集の種類">
+        <button type="button" class="score-direct-tab active" data-direct-tab="chord" role="tab" aria-selected="true">コード</button>
+        {% if fingering_rows %}<button type="button" class="score-direct-tab" data-direct-tab="arrangement" role="tab" aria-selected="false">ベース・伴奏</button>{% endif %}
+    </div>
+
+    <div class="score-direct-panel" data-direct-panel="chord">
+        <label for="direct-chord-id">編集するコード</label>
+        <select id="direct-chord-id"><option value="">新しいコード</option></select>
+        <label for="direct-chord-name">コード名</label>
+        <input id="direct-chord-name" type="text" placeholder="例：C、Am、G7、N.C." maxlength="80">
+        <label for="direct-chord-measure">小節</label>
+        <select id="direct-chord-measure">
+            {% for measure in progression.measures %}<option value="{{ measure.measure_id }}">小節{{ measure.number }}（開始{{ measure.start }}）</option>{% endfor %}
+        </select>
+        <label for="direct-chord-offset">小節内位置</label>
+        <input id="direct-chord-offset" type="text" value="0" inputmode="decimal" placeholder="例：0、1.5、1/3">
+        <div class="button-row">
+            <button type="button" id="direct-chord-add-mode">楽譜上の位置を選択</button>
+            <button type="button" id="direct-chord-save">コードを反映</button>
+            <button type="button" id="direct-chord-delete" disabled>コードを削除</button>
+        </div>
+        <p id="direct-chord-status" class="score-editor-status" role="status"></p>
+    </div>
+
+    {% if fingering_rows %}
+    <div class="score-direct-panel" data-direct-panel="arrangement" hidden>
+        <p id="direct-arrangement-empty" class="score-editor-empty">既存のベース・伴奏音をクリックして編集するか、下の項目から新しい音を追加してください。</p>
+        <div id="direct-arrangement-fields">
+            <p id="direct-arrangement-label" class="score-editor-note-label"></p>
+            <label for="direct-arrangement-role">役割</label>
+            <select id="direct-arrangement-role"><option value="bass">ベース</option><option value="accompaniment">伴奏</option></select>
+            <label for="direct-arrangement-measure">小節</label>
+            <select id="direct-arrangement-measure">
+                {% for measure in progression.measures %}<option value="{{ measure.measure_id }}">小節{{ measure.number }}（開始{{ measure.start }}）</option>{% endfor %}
+            </select>
+            <label for="direct-arrangement-offset">小節内位置</label>
+            <input id="direct-arrangement-offset" type="text" value="0" inputmode="decimal">
+            <label for="direct-arrangement-duration">長さ</label>
+            <input id="direct-arrangement-duration" type="text" value="1" inputmode="decimal">
+            <label for="direct-arrangement-string">弦</label>
+            <select id="direct-arrangement-string">{% for string in range(1, 7) %}<option value="{{ string }}">{{ string }}弦</option>{% endfor %}</select>
+            <label for="direct-arrangement-fret">フレット</label>
+            <input id="direct-arrangement-fret" type="number" min="0" max="24" value="0">
+            <div class="button-row">
+                <button type="button" id="direct-arrangement-add-mode">楽譜上の位置を選択</button>
+                <button type="button" id="direct-arrangement-save">伴奏音を追加・更新</button>
+                <button type="button" id="direct-arrangement-delete" disabled>伴奏音を削除</button>
+            </div>
+        </div>
+        <p id="direct-arrangement-status" class="score-editor-status" role="status"></p>
+    </div>
+    {% endif %}
+</section>

@@ -99,7 +99,11 @@ def build_tab_preview(selection, progression, notation, fingering, rows, title='
                                  'string': row['position'][0] if row['position'] else None,
                                  'fret': row['position'][1] if row['position'] else None,
                                  'physical_fret': row['position'][1] if row['position'] else None,
+                                 'all_positions': [list(position) for position in row.get('all_positions', ())],
+                                 'recommended_positions': [list(position) for position in row.get('recommended_positions', ())],
+                                 'locked': bool(row.get('locked')),
                                  'duration': str(row['note'].duration),
+                                 'tie': row['note'].tie, 'voice': row['note'].voice,
                                  'missing': row['position'] is None, 'type': original.findtext('type'),
                                  'dots': len(original.findall('dot'))})
                 notations = tab_note.find('notations')

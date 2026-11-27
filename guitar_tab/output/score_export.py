@@ -49,9 +49,6 @@ def prepare(selection, progression, notation, fingering, state, settings=None, t
     for a, b in combinations(notes, 2):
         if a.string is not None and a.string == b.string and arrangement.overlap(a, b):
             report('blockers', max(a.start, b.start), [a.note_id, b.note_id], f'{a.string}弦で音の長さが重なっています。')
-    for n in selection.selected_notes:
-        if n.tuplet_actual is not None and (n.tuplet_actual, n.tuplet_normal) != (3, 2):
-            report('blockers', n.start, [n.note_id], '三連符以外の連符は出力未対応です。')
     for change in notation.get('changes', []):
         if not 0 <= Fraction(change['start']) < progression.end:
             report('blockers', Fraction(change['start']), [], '拍子・調号・テンポの変更位置が曲の範囲外です。')
@@ -76,7 +73,7 @@ def prepare(selection, progression, notation, fingering, state, settings=None, t
 
 
 def group_tuplets(xml, progression):
-    """Group by elapsed duration, including mixed quarter/eighth triplet notes.
+    """Group by elapsed duration, including mixed and non-triplet tuplets.
 
     Ending a bracket on each note type makes readers pad partial tuplets with
     invented rests. Explicit normal-type keeps differently sized notes together.
@@ -88,11 +85,11 @@ def group_tuplets(xml, progression):
     for part in root.findall('part'):
         for measure, source in zip(part, progression.measures):
             divisions = Fraction(measure.findtext('attributes/divisions'))
-            cursor, duration, group = source.start, Fraction(0), []
+            cursor, duration, group, ratio = source.start, Fraction(0), [], None
             for element in measure:
                 if element.tag in ('backup', 'forward') or (element.tag == 'note' and element.find('time-modification') is None):
                     if group:
-                        raise NotationError(cursor - duration, '三連符のまとまりが完結しないリズムは出力未対応です。音価と休符を見直してください。')
+                        raise NotationError(cursor - duration, '連符のまとまりが完結しません。音価と休符を見直してください。')
                 if element.tag in ('backup', 'forward'):
                     cursor += Fraction(element.findtext('duration')) / divisions * (-1 if element.tag == 'backup' else 1)
                 if element.tag != 'note':
@@ -103,6 +100,15 @@ def group_tuplets(xml, progression):
                 modification = element.find('time-modification')
                 if modification is None:
                     continue
+                try:
+                    current_ratio = (int(modification.findtext('actual-notes')), int(modification.findtext('normal-notes')))
+                except (TypeError, ValueError) as exc:
+                    raise NotationError(cursor - length, '連符の比率が不正です。') from exc
+                if current_ratio[0] < 2 or current_ratio[1] < 1 or current_ratio[0] == current_ratio[1]:
+                    raise NotationError(cursor - length, '連符の比率が不正です。')
+                if ratio is not None and ratio != current_ratio:
+                    raise NotationError(cursor - duration, '異なる比率の連符を同じまとまりに含められません。')
+                ratio = current_ratio
                 notations = element.find('notations')
                 if notations is None:
                     notations = child(element, 'notations')
@@ -114,14 +120,14 @@ def group_tuplets(xml, progression):
                     for note in group:
                         child(note.find('time-modification'), 'normal-type', normal_types[duration])
                     start = child(group[0].find('notations'), 'tuplet', type='start', number='1')
-                    for name, count in [('actual', 3), ('normal', 2)]:
+                    for name, count in [('actual', ratio[0]), ('normal', ratio[1])]:
                         info = child(start, 'tuplet-' + name)
                         child(info, 'tuplet-number', count)
                         child(info, 'tuplet-type', normal_types[duration])
                     child(group[-1].find('notations'), 'tuplet', type='stop', number='1')
-                    duration, group = Fraction(0), []
+                    duration, group, ratio = Fraction(0), [], None
             if group:
-                raise NotationError(cursor - duration, '小節末で完結しない三連符は出力未対応です。音価と休符を見直してください。')
+                raise NotationError(cursor - duration, '小節末で完結しない連符は出力未対応です。')
     return ET.tostring(root, encoding='unicode', xml_declaration=True)
 
 
@@ -163,9 +169,13 @@ def _check_rhythm(note, divisions, number, start):
     length *= 2 - Fraction(1, 2 ** dots)
     tm = note.find('time-modification')
     if tm is not None:
-        if (tm.findtext('actual-notes'), tm.findtext('normal-notes')) != ('3', '2'):
-            raise NotationError(start, f'小節{number}：三連符以外の連符は未対応です。')
-        length *= Fraction(2, 3)
+        try:
+            actual, normal = int(tm.findtext('actual-notes')), int(tm.findtext('normal-notes'))
+        except (TypeError, ValueError) as exc:
+            raise NotationError(start, f'小節{number}：連符の比率が不正です。') from exc
+        if actual < 2 or normal < 1 or actual == normal:
+            raise NotationError(start, f'小節{number}：連符の比率が不正です。')
+        length *= Fraction(normal, actual)
     if length <= 0 or length != Fraction(note.findtext('duration')) / divisions:
         raise NotationError(start, f'小節{number}：音符・休符の長さを正確に記譜できません。')
 

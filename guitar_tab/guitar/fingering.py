@@ -116,7 +116,8 @@ def reconcile(selection, state=None, *, recalculate=False):
                       else '音域外またはフレット上限内に候補がありません。上限やオクターブ移動を変更してください。')
         group_options.append(allowed)
         rows.append([{'note': n, 'guitar_pitch': name, 'guitar_written_pitch': pitch_info(name, 1)[0],
-                      'midi': str(midi), 'candidates': candidates,
+                      'midi': str(midi), 'candidates': candidates, 'all_positions': candidates,
+                      'recommended_positions': (),
                       'position': None, 'locked': bool(locks), 'reason': reason,
                       'saved_lock': locks[0]['position'] if locks else None,
                       'tie_ids': [item.note_id for item in group]} for n in group])
@@ -134,6 +135,15 @@ def reconcile(selection, state=None, *, recalculate=False):
                 row['position'] = position
                 choices[row['note'].note_id] = list(position)
         start = end
+    for row in (row for group in rows for row in group):
+        # The automatic path is the primary recommendation. Keep a small,
+        # deterministic set of low-position alternatives visible as
+        # recommendations, while exposing every playable position separately.
+        recommended = []
+        if row['position'] in row['all_positions']:
+            recommended.append(row['position'])
+        recommended.extend(position for position in row['all_positions'] if position not in recommended)
+        row['recommended_positions'] = tuple(recommended[:3])
     state['choices'] = choices
     return state, tuple(row for group in rows for row in group), None
 
@@ -155,9 +165,9 @@ def apply_action(selection, state, action, form):
         try:
             position = tuple(int(v) for v in form.get('position', '').split(':'))
         except ValueError as exc:
-            raise ValueError('表示された弦・フレット候補を選択してください。') from exc
-        if position not in row['candidates']:
-            raise ValueError('表示された弦・フレット候補を選択してください。')
+            raise ValueError('弦・フレット位置を「弦:フレット」形式で選択してください。') from exc
+        if position not in row['all_positions']:
+            raise ValueError('表示された弦・フレット候補、または候補外でも音高と設定に合う有効位置を選択してください。')
         for note_id in row['tie_ids']:
             state['choices'][note_id] = list(position)
             if form.get('lock') == 'yes':

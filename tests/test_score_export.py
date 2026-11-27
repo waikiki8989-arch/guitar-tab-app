@@ -119,7 +119,7 @@ def test_missing_invalid_fingering_overlap_and_unsupported_rhythm_block():
     assert any('重な' in w['reason'] and w['measure'] == '0' for w in result['blockers'])
     a['notes'][0]['start'], a['notes'][0]['duration'] = '7/5', '1/5'
     result = prepare(s, p, n, f, a)
-    assert result['blockers'] and result['xml'] is None
+    assert not result['blockers'] and result['xml'] is not None
 
 
 def test_project_v1_migrates_and_output_preferences_roundtrip():
@@ -193,6 +193,32 @@ def test_output_routes_require_warning_ack_and_do_not_mutate_restored_project():
     printed = c.post('/score/print', data={'score_state': token(restored), 'acknowledge': 'yes'})
     assert printed.status_code == 200 and 'page-heading' in printed.text
     assert 'tab-select-form' not in printed.text and 'play-score' not in printed.text
+
+
+def test_non_recommended_fingering_survives_project_restore_and_musicxml_output():
+    c = app.test_client()
+    response = ready(c)
+    note_id = state(response)['selection']['notes'][0]['note_id']
+
+    response = c.post('/', data={
+        'mode': 'fingering', 'fingering_action': 'choose',
+        'score_state': token(response), 'note_id': note_id,
+        'position': '5:22', 'lock': 'yes',
+    })
+    assert state(response)['fingering']['locks'][note_id]['position'] == [5, 22]
+
+    restored = open_project(c, download(c, response).data)
+    restored_state = state(restored)
+    assert restored_state['fingering']['locks'][note_id]['position'] == [5, 22]
+
+    exported = c.post('/score/musicxml', data={
+        'score_state': token(restored), 'acknowledge': 'yes',
+    })
+    assert exported.status_code == 200
+    note = next(note for start, _, midi, note in xml_notes(ET.fromstring(exported.data))
+                if start == 0 and midi == 67)
+    assert note.findtext('notations/technical/string') == '5'
+    assert note.findtext('notations/technical/fret') == '22'
 
 
 @pytest.mark.parametrize('action', ['print', 'musicxml'])

@@ -19,6 +19,9 @@ from ..guitar.fingering import TUNING
 VERSION = 1
 MAX_EVENTS = 10000
 MAX_FRET = 24
+DEFAULT_BPM = 100
+MIN_BPM = 30
+MAX_BPM = 300
 ROLES = {"melody", "bass", "inner", "accompaniment"}
 TIE_VALUES = {None, "start", "stop", "continue"}
 EVENT_FIELDS = (
@@ -82,6 +85,7 @@ def normalize(document):
     value.setdefault("version", VERSION)
     value.setdefault("end", "0")
     value.setdefault("capo", 0)
+    value.setdefault("bpm", DEFAULT_BPM)
     value.setdefault("measures", [])
     events = value.setdefault("events", [])
     for event in events:
@@ -95,10 +99,11 @@ def normalize(document):
 
 def validate(document, *, end=None):
     document = normalize(document)
-    if set(document) != {"version", "end", "capo", "measures", "events"}:
+    if set(document) != {"version", "end", "capo", "bpm", "measures", "events"}:
         _fail("全体", "未対応の項目があります")
     _int(document["version"], "形式バージョン", VERSION, VERSION)
     _int(document["capo"], "カポ", 0, 12)
+    _int(document["bpm"], "BPM", MIN_BPM, MAX_BPM)
     document_end = _fraction(document["end"], "曲の終端")
     if document_end <= 0 or (end is not None and document_end != Fraction(end)):
         _fail("曲の終端", "曲の範囲が不正です")
@@ -219,7 +224,7 @@ def from_pipeline(result, measures):
             "rest": False,
         }
         events.append(event)
-    document = {"version": VERSION, "end": str(end), "capo": capo,
+    document = {"version": VERSION, "end": str(end), "capo": capo, "bpm": DEFAULT_BPM,
                 "measures": normalized_measures, "events": events}
     return validate(document)
 
@@ -247,7 +252,9 @@ def apply_command(document, command):
     event = _event(updated, event_id) if event_id is not None else None
     if action in {"set_fret", "set_string", "set_position", "set_duration", "set_tie", "set_rest", "delete_event"} and event is None:
         _fail("操作", "対象音符が存在しません")
-    if action == "set_fret":
+    if action == "set_bpm":
+        updated["bpm"] = _int(command.get("bpm"), "BPM", MIN_BPM, MAX_BPM)
+    elif action == "set_fret":
         if event["rest"] or event["string"] is None:
             _fail("フレット", "休符・未変換音には設定できません")
         event["fret"] = _int(command.get("fret"), "フレット", 0, MAX_FRET)
@@ -343,7 +350,7 @@ def layout(document):
     return result
 
 
-def to_musicxml(document, title="TAB編集"):
+def to_musicxml(document, title="TAB編集", *, include_tab=True):
     document = validate(document)
     root = ET.Element("score-partwise", version="4.0")
     ET.SubElement(ET.SubElement(root, "work"), "work-title").text = title
@@ -369,35 +376,56 @@ def to_musicxml(document, title="TAB編集"):
             time = ET.SubElement(attrs, "time")
             ET.SubElement(time, "beats").text = "4"
             ET.SubElement(time, "beat-type").text = "4"
-            clef = ET.SubElement(attrs, "clef")
-            ET.SubElement(clef, "sign").text = "TAB"
-            ET.SubElement(clef, "line").text = "5"
-            details = ET.SubElement(attrs, "staff-details")
-            ET.SubElement(details, "staff-lines").text = "6"
-            for line, string in enumerate(range(6, 0, -1), 1):
-                tuning = ET.SubElement(details, "staff-tuning", line=str(line))
-                name = _pitch_name(TUNING[string])
-                ET.SubElement(tuning, "tuning-step").text = name[0]
-                ET.SubElement(tuning, "tuning-octave").text = name[-1]
-        cursor = left
-        for event in local:
-            start = Fraction(event["start"])
-            if start > cursor:
-                _append_note(target, None, start - cursor, divisions)
-            same_start = [item for item in local if Fraction(item["start"]) == start]
-            for chord_index, item in enumerate(same_start):
-                _append_note(target, item, Fraction(item["duration"]), divisions, chord_index > 0)
-            cursor = max(cursor, start + max(Fraction(item["duration"]) for item in same_start))
-        if cursor < right:
-            _append_note(target, None, right - cursor, divisions)
+            clef = ET.SubElement(attrs, "clef", **({"number": "1"} if include_tab else {}))
+            ET.SubElement(clef, "sign").text = "G"
+            ET.SubElement(clef, "line").text = "2"
+            if include_tab:
+                ET.SubElement(attrs, "staves").text = "2"
+                tab_clef = ET.SubElement(attrs, "clef", number="2")
+                ET.SubElement(tab_clef, "sign").text = "TAB"
+                ET.SubElement(tab_clef, "line").text = "5"
+                details = ET.SubElement(attrs, "staff-details", number="2")
+                ET.SubElement(details, "staff-lines").text = "6"
+                for line, string in enumerate(range(6, 0, -1), 1):
+                    tuning = ET.SubElement(details, "staff-tuning", line=str(line))
+                    name = _pitch_name(TUNING[string])
+                    ET.SubElement(tuning, "tuning-step").text = name[0]
+                    ET.SubElement(tuning, "tuning-octave").text = name[-1]
+            direction = ET.SubElement(target, "direction")
+            direction_type = ET.SubElement(direction, "direction-type")
+            metronome = ET.SubElement(direction_type, "metronome")
+            ET.SubElement(metronome, "beat-unit").text = "quarter"
+            ET.SubElement(metronome, "per-minute").text = str(document["bpm"])
+            ET.SubElement(direction, "sound", tempo=str(document["bpm"]))
+        _append_staff(target, local, left, right, divisions, staff=1, tab=False)
+        if include_tab:
+            backup = ET.SubElement(target, "backup")
+            ET.SubElement(backup, "duration").text = str(int((right - left) * divisions))
+            _append_staff(target, local, left, right, divisions, staff=2, tab=True)
     return ET.tostring(root, encoding="unicode", xml_declaration=True)
 
 
-def _append_note(parent, event, duration, divisions, chord=False):
+def _append_staff(parent, local, left, right, divisions, *, staff, tab):
+    """Append one synchronized staff stream for a measure."""
+    cursor = left
+    for event in local:
+        start = Fraction(event["start"])
+        if start > cursor:
+            _append_note(parent, None, start - cursor, divisions, staff=staff, tab=tab)
+        same_start = [item for item in local if Fraction(item["start"]) == start]
+        for chord_index, item in enumerate(same_start):
+            _append_note(parent, item, Fraction(item["duration"]), divisions,
+                         chord_index > 0, staff=staff, tab=tab)
+        cursor = max(cursor, start + max(Fraction(item["duration"]) for item in same_start))
+    if cursor < right:
+        _append_note(parent, None, right - cursor, divisions, staff=staff, tab=tab)
+
+
+def _append_note(parent, event, duration, divisions, chord=False, *, staff=1, tab=False):
     note = ET.SubElement(parent, "note")
     if chord:
         ET.SubElement(note, "chord")
-    if event is None or event["rest"] or event["string"] is None:
+    if event is None or event["rest"] or (tab and event["string"] is None):
         ET.SubElement(note, "rest")
     else:
         pitch = Pitch(event["pitch"].replace("b", "-"))
@@ -415,7 +443,8 @@ def _append_note(parent, event, duration, divisions, chord=False):
         modification = ET.SubElement(note, "time-modification")
         ET.SubElement(modification, "actual-notes").text = "3"
         ET.SubElement(modification, "normal-notes").text = "2"
-    if event is not None and not event["rest"] and event["string"] is not None:
+    ET.SubElement(note, "staff").text = str(staff)
+    if event is not None and not event["rest"] and tab and event["string"] is not None:
         if event["tie"] is not None:
             ET.SubElement(note, "tie", type=event["tie"])
         notations = ET.SubElement(note, "notations")

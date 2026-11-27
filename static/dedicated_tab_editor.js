@@ -4,11 +4,14 @@
     const stateEl = document.getElementById('tab-document-data');
     let documentData = JSON.parse(stateEl.textContent);
     let stateToken = root.dataset.scoreState;
-    let scoreXml = JSON.parse(document.getElementById('tab-score-xml')?.textContent || 'null');
-    let scoreOsmd = null;
     let selected = null;
     let audioContext = null;
     let timers = [];
+    const activeSources = new Set();
+    let cursorFrame = null;
+    let playbackStart = 0;
+    let playbackBeat = .6;
+    let playbackEnd = 0;
 
     const $ = id => document.getElementById(id);
     const status = message => { $('tab-document-status').textContent = message; };
@@ -19,87 +22,90 @@
             button.classList.toggle('selected', button.dataset.eventId === selected);
         });
         const event = eventById(selected);
-        $('tab-selected-label').textContent = event ? `${event.event_id}・開始 ${event.start}・${event.pitch || '休符'}` : '未選択';
+        $('tab-selected-label').textContent = event
+            ? `選択中：${event.pitch || '休符'}・開始${event.start}・音価${event.duration}`
+            : '未選択：TAB譜の数字をクリックしてください。';
+        $('tab-document-bpm').value = documentData.bpm;
         const disabled = !event || event.rest;
         $('tab-document-string').disabled = disabled;
         $('tab-document-fret').disabled = disabled;
+        $('tab-document-duration').disabled = !event;
         $('tab-document-apply').disabled = !event;
         $('tab-document-delete').disabled = !event;
+        $('tab-document-rest').disabled = !event;
         if (event) {
             $('tab-document-string').value = String(event.string || 1);
             $('tab-document-fret').value = event.fret == null ? 0 : event.fret;
             $('tab-document-duration').value = event.duration;
         }
         renderFretboard(event);
-        decorateScoreSelection();
     }
 
-    async function renderScore() {
-        const sheet = $('dedicated-score-sheet');
-        if (!sheet || !scoreXml || !window.opensheetmusicdisplay) return;
-        sheet.innerHTML = '';
-        scoreOsmd = new opensheetmusicdisplay.OpenSheetMusicDisplay('dedicated-score-sheet', {
-            autoResize: true,
-            backend: 'svg',
-            drawTitle: false,
-            drawPartNames: false,
-            drawMeasureNumbers: true,
-            followCursor: false,
-        });
-        await scoreOsmd.load(scoreXml);
-        scoreOsmd.render();
-        decorateScore();
+    function stopCursor() {
+        if (cursorFrame !== null) cancelAnimationFrame(cursorFrame);
+        cursorFrame = null;
+        const cursor = $('tab-playback-cursor-tab');
+        if (cursor) cursor.style.display = 'none';
     }
 
-    function decorateScore() {
-        if (!scoreOsmd?.GraphicSheet?.MeasureList) return;
-        document.querySelectorAll('.dedicated-score-hit').forEach(element => element.remove());
-        const byStart = new Map();
-        documentData.events.filter(event => !event.rest).forEach(event => {
-            const key = Fraction(event.start).toFixed(7);
-            if (!byStart.has(key)) byStart.set(key, []);
-            byStart.get(key).push(event);
+    function cursorPoints(containerId, selector) {
+        const sheet = $(containerId);
+        if (!sheet) return [];
+        const sheetBox = sheet.getBoundingClientRect();
+        const unique = new Map();
+        sheet.querySelectorAll(selector).forEach(hit => {
+            const start = Fraction(hit.dataset.start);
+            const box = hit.getBoundingClientRect();
+            if (!Number.isFinite(start) || unique.has(start)) return;
+            unique.set(start, {start, x: box.left - sheetBox.left + sheet.scrollLeft + box.width / 2});
         });
-        for (const measures of scoreOsmd.GraphicSheet.MeasureList) {
-            for (const measure of measures) {
-                if (!measure) continue;
-                for (const entry of measure.staffEntries || []) {
-                    for (const voice of entry.graphicalVoiceEntries || []) {
-                        for (const note of voice.notes || []) {
-                            if (note.sourceNote?.isRest?.()) continue;
-                            const key = (note.sourceNote.getAbsoluteTimestamp().RealValue * 4).toFixed(7);
-                            const mapped = byStart.get(key)?.shift();
-                            const element = note.getSVGGElement?.();
-                            if (!mapped || !element) continue;
-                            let box;
-                            try { box = element.getBBox(); } catch (_) { continue; }
-                            const svg = element.ownerSVGElement;
-                            if (!svg) continue;
-                            const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-                            hit.setAttribute('x', box.x - 5); hit.setAttribute('y', box.y - 5);
-                            hit.setAttribute('width', box.width + 10); hit.setAttribute('height', box.height + 10);
-                            hit.setAttribute('rx', '4'); hit.dataset.eventId = mapped.event_id;
-                            hit.setAttribute('tabindex', '0'); hit.setAttribute('role', 'button');
-                            hit.setAttribute('aria-label', `${mapped.event_id}・${mapped.pitch || '未変換'}を選択`);
-                            hit.classList.add('dedicated-score-hit');
-                            hit.addEventListener('click', () => select(mapped.event_id));
-                            hit.addEventListener('keydown', event => {
-                                if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(mapped.event_id); }
-                            });
-                            svg.appendChild(hit);
-                        }
-                    }
-                }
+        return [...unique.values()].sort((a, b) => a.start - b.start);
+    }
+
+    function cursorX(points, beat) {
+        if (!points.length) return 0;
+        if (beat <= points[0].start) return points[0].x;
+        for (let index = 1; index < points.length; index += 1) {
+            const left = points[index - 1];
+            const right = points[index];
+            if (beat <= right.start) {
+                const ratio = (beat - left.start) / Math.max(.0001, right.start - left.start);
+                return left.x + (right.x - left.x) * ratio;
             }
         }
-        decorateScoreSelection();
+        return points.at(-1).x;
     }
 
-    function decorateScoreSelection() {
-        document.querySelectorAll('.dedicated-score-hit').forEach(element => {
-            element.classList.toggle('selected', element.dataset.eventId === selected);
-            element.setAttribute('aria-pressed', String(element.dataset.eventId === selected));
-        });
+    function moveCursorIn(containerId, cursorId, selector, beat) {
+        const sheet = $(containerId);
+        const cursor = $(cursorId);
+        if (!sheet || !cursor) return;
+        const x = cursorX(cursorPoints(containerId, selector), beat);
+        cursor.style.left = `${x}px`;
+        cursor.style.display = 'block';
+        if (x < sheet.scrollLeft + 12 || x > sheet.scrollLeft + sheet.clientWidth - 12) {
+            sheet.scrollLeft = Math.max(0, x - sheet.clientWidth * .25);
+        }
+    }
+
+    function moveCursor(beat) {
+        moveCursorIn('dedicated-tab-scroll', 'tab-playback-cursor-tab', '.dedicated-tab-event', beat);
+    }
+
+    function animateCursor() {
+        if (!audioContext) return;
+        const beat = Math.max(0, (audioContext.currentTime - playbackStart) / playbackBeat);
+        moveCursor(beat);
+        if (beat < playbackEnd) cursorFrame = requestAnimationFrame(animateCursor);
+        else stopCursor();
+    }
+
+    function startCursor(start, beat, end) {
+        playbackStart = start;
+        playbackBeat = beat;
+        playbackEnd = end;
+        stopCursor();
+        animateCursor();
     }
 
     function renderFretboard(event) {
@@ -149,6 +155,7 @@
                 button.title = `${string}弦 ${fret === 0 ? '開放' : `${fret}フレット`}・${pitchName(noteMidi)}`;
                 button.setAttribute('aria-label', button.title);
                 button.addEventListener('click', () => safe(async () => {
+                    previewGuitarMidi(noteMidi);
                     await command({type: 'set_position', event_id: selected, string, fret});
                 }));
                 row.appendChild(button);
@@ -181,6 +188,7 @@
                         button.type = 'button';
                         button.className = `dedicated-tab-event${event.event_id === selected ? ' selected' : ''}${event.rest ? ' rest' : ''}${!event.rest && event.string == null ? ' missing' : ''}`;
                         button.dataset.eventId = event.event_id;
+                        button.dataset.start = event.start;
                         button.textContent = event.rest ? '𝄽' : (event.string == null ? '×' : event.fret);
                         button.setAttribute('aria-label', `${event.event_id}・${string}弦・${event.fret ?? (event.rest ? '休符' : '未変換')}`);
                         button.addEventListener('click', () => select(event.event_id));
@@ -209,9 +217,7 @@
         if (!response.ok) throw new Error(result.error || 'TAB編集に失敗しました。');
         documentData = result.document;
         stateToken = result.state_token;
-        scoreXml = result.musicxml;
         selected = result.selected || selected;
-        await renderScore();
         drawGrid();
         status('変更を反映しました。');
     }
@@ -220,6 +226,8 @@
         stop();
         selected = eventId;
         render();
+        const event = eventById(eventId);
+        if (event && !event.rest && event.pitch) previewGuitarNote(event.pitch);
         status(`${eventId}を選択中です。`);
     }
 
@@ -269,6 +277,11 @@
     }));
     $('tab-document-undo').addEventListener('click', () => safe(() => command({type: 'undo'})));
     $('tab-document-redo').addEventListener('click', () => safe(() => command({type: 'redo'})));
+    $('tab-document-bpm-apply').addEventListener('click', () => safe(async () => {
+        const bpm = Number($('tab-document-bpm').value);
+        await command({type: 'set_bpm', bpm});
+        status(`BPMを${bpm}に変更しました。`);
+    }));
 
     $('tab-document-save').addEventListener('click', () => safe(async () => {
         const response = await fetch('/tab-editor/project', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({score_state: stateToken})});
@@ -286,26 +299,94 @@
     }));
     $('tab-document-print').addEventListener('click', () => window.print());
 
-    function stop() { timers.forEach(timer => clearTimeout(timer)); timers = []; $('tab-document-stop').disabled = true; }
+    function audio() {
+        audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
+        if (audioContext.state === 'suspended') audioContext.resume();
+        return audioContext;
+    }
+
+    function registerSource(source) {
+        activeSources.add(source);
+        source.onended = () => activeSources.delete(source);
+        return source;
+    }
+
+    // A short additive, filtered triangle-wave voice gives the TAB editor a
+    // plucked-string character without requiring an external soundfont.
+    function playGuitarMidi(noteMidi, when, duration) {
+        const context = audio();
+        const end = when + Math.max(.18, duration);
+        const filter = context.createBiquadFilter();
+        const output = context.createGain();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(3600, when);
+        filter.frequency.exponentialRampToValueAtTime(900, end);
+        filter.Q.value = .7;
+        output.gain.setValueAtTime(.0001, when);
+        output.gain.exponentialRampToValueAtTime(.2, when + .008);
+        output.gain.exponentialRampToValueAtTime(.0001, end);
+        filter.connect(output).connect(context.destination);
+        const frequency = 440 * Math.pow(2, (noteMidi - 69) / 12);
+        for (const partial of [{ratio: 1, type: 'triangle', level: 1},
+            {ratio: 2, type: 'sine', level: .32}, {ratio: 3, type: 'sine', level: .12}]) {
+            const oscillator = registerSource(context.createOscillator());
+            const partialGain = context.createGain();
+            oscillator.type = partial.type;
+            oscillator.frequency.setValueAtTime(frequency * partial.ratio, when);
+            partialGain.gain.value = partial.level;
+            oscillator.connect(partialGain).connect(filter);
+            oscillator.start(when);
+            oscillator.stop(end + .05);
+        }
+    }
+
+    function previewGuitarMidi(noteMidi) {
+        try {
+            stopSources();
+            playGuitarMidi(noteMidi, audio().currentTime + .01, .75);
+        } catch (error) {
+            status(`音を再生できませんでした：${error.message}`);
+        }
+    }
+
+    function previewGuitarNote(pitch) {
+        if (pitch) previewGuitarMidi(midi(pitch));
+    }
+
+    function stopSources() {
+        const sources = [...activeSources];
+        activeSources.clear();
+        sources.forEach(source => {
+            try { source.stop(); } catch (_) { /* already stopped */ }
+        });
+    }
+
+    function stop(announce = true) {
+        timers.forEach(timer => clearTimeout(timer));
+        timers = [];
+        stopSources();
+        stopCursor();
+        $('tab-document-stop').disabled = true;
+        if (announce) status('再生を停止しました。');
+    }
     $('tab-document-stop').addEventListener('click', stop);
     $('tab-document-play').addEventListener('click', () => {
-        stop();
-        audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
-        const start = audioContext.currentTime;
-        const beat = 60 / 100;
+        stop(false);
+        const context = audio();
+        const start = context.currentTime + .03;
+        const beat = 60 / Number(documentData.bpm || 100);
         for (const event of documentData.events.filter(event => !event.rest && event.pitch).sort((a, b) => Fraction(a.start) - Fraction(b.start))) {
-            const oscillator = audioContext.createOscillator();
-            const gain = audioContext.createGain();
-            oscillator.frequency.value = 440 * Math.pow(2, (midi(event.pitch) - 69) / 12);
-            gain.gain.setValueAtTime(.0001, start + Fraction(event.start) * beat);
-            gain.gain.exponentialRampToValueAtTime(.12, start + Fraction(event.start) * beat + .01);
-            gain.gain.exponentialRampToValueAtTime(.0001, start + (Fraction(event.start) + Fraction(event.duration)) * beat);
-            oscillator.connect(gain).connect(audioContext.destination);
-            oscillator.start(start + Fraction(event.start) * beat); oscillator.stop(start + (Fraction(event.start) + Fraction(event.duration)) * beat + .02);
+            playGuitarMidi(midi(event.pitch), start + Fraction(event.start) * beat,
+                Math.max(.08, Fraction(event.duration) * beat));
         }
         $('tab-document-stop').disabled = false;
         status('再生中です。');
-        timers.push(setTimeout(() => { $('tab-document-stop').disabled = true; status('再生が終わりました。'); }, Fraction(documentData.end) * beat * 1000 + 100));
+        startCursor(start, beat, Fraction(documentData.end));
+        timers.push(setTimeout(() => {
+            stopCursor();
+            $('tab-document-stop').disabled = true;
+            status('再生が終わりました。');
+        }, (Fraction(documentData.end) * beat + .2) * 1000));
     });
 
     function midi(pitch) {
@@ -328,9 +409,14 @@
         else if (event.key === 'Escape') render();
         else if (event.key === 'Delete') $('tab-document-delete').click();
     });
-    root.querySelectorAll('.dedicated-tab-event').forEach(button => button.addEventListener('click', () => select(button.dataset.eventId)));
-    renderScore().catch(error => {
-        $('dedicated-score-status').textContent = `TAB譜を表示できませんでした：${error.message}`;
+    $('tab-document-string').addEventListener('change', () => {
+        const fret = Number($('tab-document-fret').value);
+        if (selected && Number.isInteger(fret)) previewGuitarMidi({1: 64, 2: 59, 3: 55, 4: 50, 5: 45, 6: 40}[Number($('tab-document-string').value)] + fret + Number(documentData.capo || 0));
     });
+    $('tab-document-fret').addEventListener('change', () => {
+        const fret = Number($('tab-document-fret').value);
+        if (selected && Number.isInteger(fret)) previewGuitarMidi({1: 64, 2: 59, 3: 55, 4: 50, 5: 45, 6: 40}[Number($('tab-document-string').value)] + fret + Number(documentData.capo || 0));
+    });
+    root.querySelectorAll('.dedicated-tab-event').forEach(button => button.addEventListener('click', () => select(button.dataset.eventId)));
     render();
 })();

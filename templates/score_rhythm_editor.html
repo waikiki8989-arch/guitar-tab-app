@@ -1,0 +1,73 @@
+<section class="rhythm-editor" id="score-rhythm-editor" data-score-editor
+         data-score-state="{{ state_token }}"
+         data-command-undo="{{ 'true' if command_history and command_history.undo else 'false' }}"
+         data-command-redo="{{ 'true' if command_history and command_history.redo else 'false' }}"
+         data-selected-note="{{ tab_selected.note.note_id if tab_selected else '' }}"
+         aria-labelledby="rhythm-editor-heading">
+    <div class="rhythm-editor-heading">
+        <span class="eyebrow">音符編集</span>
+        <h3 id="rhythm-editor-heading">リズムインスペクタ</h3>
+    </div>
+    <p id="score-editor-empty" class="score-editor-empty">楽譜上の音符をクリックしてください。</p>
+    <div id="score-editor-fields" hidden>
+        <p id="score-editor-note-label" class="score-editor-note-label"></p>
+        <div class="score-editor-fields">
+            <label for="score-editor-start">開始位置</label>
+            <input id="score-editor-start" type="text" inputmode="decimal" pattern="[0-9]+(/[0-9]+)?([.][0-9]+)?">
+            <label for="score-editor-duration">音価</label>
+            <select id="score-editor-duration">
+                <option value="4">全音符</option>
+                <option value="2">2分音符</option>
+                <option value="1" selected>4分音符</option>
+                <option value="1/2">8分音符</option>
+                <option value="1/4">16分音符</option>
+                <option value="3/2">付点2分音符</option>
+                <option value="3/4">付点4分音符</option>
+                <option value="3/8">付点8分音符</option>
+                <option value="1/3">3連符</option>
+            </select>
+            <label for="score-editor-dots">付点</label>
+            <select id="score-editor-dots">
+                <option value="0">なし</option>
+                <option value="1">1つ</option>
+                <option value="2">2つ</option>
+            </select>
+            <label for="score-editor-tie">タイ</label>
+            <select id="score-editor-tie">
+                <option value="">なし</option>
+                <option value="start">開始</option>
+                <option value="stop">終了</option>
+                <option value="continue">継続</option>
+            </select>
+            <label for="score-editor-tuplet">連符</label>
+            <select id="score-editor-tuplet">
+                <option value="">通常</option>
+                <option value="3:2">3連符（3:2）</option>
+                <option value="5:4">5連符（5:4）</option>
+                <option value="7:4">7連符（7:4）</option>
+                <option value="5:3">5連符（5:3）</option>
+            </select>
+        </div>
+        <div class="button-row score-editor-actions">
+            <button type="button" id="score-editor-apply">変更を適用</button>
+            <button type="button" id="score-editor-split">音符を分割</button>
+            <button type="button" id="score-editor-merge">前後を結合</button>
+        </div>
+    </div>
+    <div class="score-editor-add-tools">
+        <button type="button" id="score-editor-add-mode">楽譜上で音符を追加</button>
+        <div id="score-editor-add-fields" hidden>
+            <label for="score-editor-add-pitch">音名</label>
+            <input id="score-editor-add-pitch" value="C4" placeholder="例：C4、F#4">
+            <label for="score-editor-add-duration">音価</label>
+            <select id="score-editor-add-duration"><option value="1">4分音符</option><option value="1/2">8分音符</option><option value="1/4">16分音符</option><option value="2">2分音符</option></select>
+            <button type="button" id="score-editor-add-commit">音符を追加</button>
+            <button type="button" id="score-editor-add-cancel">追加をキャンセル</button>
+        </div>
+    </div>
+    <div class="button-row score-editor-history">
+        <button type="button" id="score-editor-undo" {% if not command_history or not command_history.undo %}disabled{% endif %}>編集を元に戻す</button>
+        <button type="button" id="score-editor-redo" {% if not command_history or not command_history.redo %}disabled{% endif %}>編集をやり直す</button>
+    </div>
+    <p id="score-editor-status" class="score-editor-status" role="status"></p>
+</section>
