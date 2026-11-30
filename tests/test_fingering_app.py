@@ -38,6 +38,28 @@ def test_web_settings_choice_lock_and_invalid_settings_preserve_other_work():
         assert state(response)[key] == original[key]
 
 
+def test_web_choice_can_select_position_outside_recommendations():
+    client = app.test_client()
+    response = confirmed(client)
+    note_id = state(response)['selection']['notes'][1]['note_id']
+
+    assert 'class="score-workspace"' in response.text
+    assert 'class="score-inspector"' in response.text
+    assert 'id="score-rhythm-editor"' in response.text
+    assert 'id="score-editor-apply"' in response.text
+    assert 'おすすめ以外の有効位置（選択可能）' in response.text
+
+    response = client.post('/', data={
+        'mode': 'tab_editor', 'tab_action': 'select',
+        'score_state': token(response), 'note_id': note_id,
+    })
+    assert 'data-fingering-position="6:24"' in response.text
+    response = finger(client, response, 'choose', note_id=note_id, position='6:24', lock='yes')
+
+    assert state(response)['fingering']['locks'][note_id]['position'] == [6, 24]
+    assert '6弦 24フレット' in response.text
+
+
 def test_unrelated_forms_retain_manual_choices_and_upload_resets_state():
     client = app.test_client()
     response = confirmed(client)

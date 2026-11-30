@@ -68,3 +68,5 @@ def test_pdf_page_generation_uses_shared_solo_pipeline(monkeypatch):
     assert "認識結果（1ページ）" in html
     assert "五線譜とギターTAB譜" in html
     assert "自動判定（ソロギター）" in html
+    assert ".score-tab{display:flex;align-items:stretch" in html
+    assert ".score-measure{position:relative;flex:0 0 48rem" in html

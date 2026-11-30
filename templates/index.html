@@ -9,17 +9,46 @@
         href="{{ url_for('static', filename='style.css') }}"
     >
 </head>
-<body>
-    <main>
-        <h1>Guitar Tab App</h1>
-        {% include 'project_editor.html' %}
+<body class="app-body">
+    <main class="app-shell">
+        <header class="app-header">
+            <div class="app-header-copy">
+                <p class="app-kicker">GUITAR TAB WORKSPACE</p>
+                <h1>ギターTABをつくる</h1>
+                <p>楽譜を読み込み、メロディー・コード・運指を整えて演奏できる形に仕上げます。</p>
+            </div>
+            <span class="status-chip">{% if notes is not none %}編集中{% else %}新しい作業{% endif %}</span>
+        </header>
 
-        <section>
-            <h2>ピアノ楽譜PDF</h2>
-            <p><a href="{{ url_for('pdf_preview_page') }}">PDFを読み込み、ページ画像を確認する</a></p>
-        </section>
+        {% if notes is not none %}
+            <section class="workspace-overview" aria-labelledby="workflow-heading">
+                <div>
+                    <p class="section-kicker">現在の作業</p>
+                    <h2 id="workflow-heading">{{ filename }} を編集中</h2>
+                    <p class="workspace-meta">{{ notes|length }}音 · 変更はプロジェクトとして保存できます</p>
+                </div>
+                <nav class="workflow-steps" aria-label="作業の流れ">
+                    <a class="workflow-step is-current" href="#score-heading"><span>確認</span><small>五線譜・再生</small></a>
+                    <a class="workflow-step" href="#melody-heading"><span>編集</span><small>メロディー</small></a>
+                    <a class="workflow-step" href="#arrangement-heading"><span>編曲</span><small>コード・運指</small></a>
+                    <a class="workflow-step" href="#export-panel"><span>出力</span><small>保存・印刷</small></a>
+                </nav>
+            </section>
+        {% else %}
+            <section class="start-guide" aria-labelledby="start-guide-heading">
+                <div>
+                    <p class="section-kicker">まずはここから</p>
+                    <h2 id="start-guide-heading">楽譜を読み込んで始める</h2>
+                    <p>PDFのページを確認しながら、TAB譜へ変換できます。</p>
+                </div>
+                <p class="start-guide-note">作業途中のデータはいつでもプロジェクトとして保存できます。</p>
+            </section>
+        {% endif %}
 
-        <section>
+        <div class="dashboard-layout">
+            <div class="source-column">
+                {% if config["SHOW_MUSICXML_IMPORT"] %}
+                <section class="entry-card entry-card-primary" id="musicxml-entry">
             <h2>ピアノ譜を読み込む</h2>
             <p>非圧縮の .musicxml・.xml（2 MiB以下）に対応しています。</p>
             <form method="post" action="{{ url_for('index') }}" enctype="multipart/form-data" data-replaces-project>
@@ -31,7 +60,30 @@
                 <button type="submit">音符を読み込む</button>
             </form>
             <p>PDF・画像・.mxl、score-timewise形式、装飾音、移調楽器は未対応です。</p>
-        </section>
+                </section>
+                {% endif %}
+
+                <section class="entry-card" id="pdf-entry">
+                    <div class="entry-card-heading">
+                        <div>
+                            <p class="section-kicker">画像から始める</p>
+                            <h2>ピアノ楽譜PDF</h2>
+                        </div>
+                        <span class="entry-card-badge">PDF</span>
+                    </div>
+                    <p>ページ画像を確認して、認識する範囲や変換条件を選びます。</p>
+                    <a class="button button-secondary" href="{{ url_for('pdf_preview_page') }}">PDFを読み込む</a>
+                </section>
+            </div>
+
+            <aside class="utility-column">
+                <div class="utility-heading">
+                    <p class="section-kicker">作業を続ける</p>
+                    <h2>保存済みデータ</h2>
+                </div>
+                {% include 'project_editor.html' %}
+            </aside>
+        </div>
 
         {% if error %}
             <p class="error" role="alert">{{ error }}</p>
@@ -41,7 +93,9 @@
         {% endif %}
 
         {% if notes is not none %}
+        <div class="workspace-content">
             {% include 'score_preview.html' %}
+            {% if dedicated_tab_token %}<section class="recognition-note" aria-labelledby="dedicated-tab-link-heading"><h2 id="dedicated-tab-link-heading">TAB譜専用編集</h2><p>保存済みのTAB編集データを、TABのみの編集画面で開けます。</p><form method="post" action="{{ url_for('dedicated_tab_editor') }}"><input type="hidden" name="score_state" value="{{ dedicated_tab_token }}"><button type="submit">TAB譜を編集</button></form></section>{% endif %}
             {% include 'arrangement_editor.html' %}
             {% include 'export_editor.html' %}
             {% if progression is not none %}{% include 'chord_estimator.html' %}{% endif %}
@@ -109,10 +163,20 @@
                     <details><summary>変換音符の詳細</summary><div class="score-table" tabindex="0" role="region" aria-label="ソロギターTAB変換結果"><table><thead><tr><th>役割</th><th>元の音</th><th>ギター実音</th><th>五線譜表記</th><th>弦</th><th>TABフレット</th><th>開始</th><th>長さ</th></tr></thead><tbody>{% for note in solo_result.notes %}<tr><td>{{ {'melody':'メロディー','bass':'ベース','inner':'内声','accompaniment':'伴奏'}[note.role] }}</td><td>{{ note.sourcePitch }}</td><td>{{ note.guitarSoundingPitch }}</td><td>{{ note.guitarWrittenPitch }}</td><td>{{ note.string or '×' }}</td><td>{{ note.fret if note.fret is not none else '×' }}</td><td>{{ note.start }}</td><td>{{ note.duration }}</td></tr>{% endfor %}</tbody></table></div></details>
                 </section>
             {% endif %}
+        </div>
         {% endif %}
 
-        <section>
-            <h2>コードから作成</h2>
+        <section class="quick-create" aria-labelledby="quick-create-heading">
+            <div class="section-heading">
+                <div>
+                    <p class="section-kicker">シンプルに作る</p>
+                    <h2 id="quick-create-heading">コードやフレットから作成</h2>
+                </div>
+                <p>短いフレーズやコード確認には、ファイルを使わない方法も選べます。</p>
+            </div>
+            <div class="quick-create-grid">
+            <section class="entry-card">
+                <h3>コードから作成</h3>
 
             <form method="post" action="{{ url_for('index') }}">
                 <input type="hidden" name="mode" value="chord">
@@ -133,10 +197,10 @@
 
                 <button type="submit">コードのタブ譜を作成</button>
             </form>
-        </section>
+            </section>
 
-        <section>
-            <h2>フレット番号から作成</h2>
+            <section class="entry-card">
+            <h3>フレット番号から作成</h3>
             <p>6弦から1弦の順番で入力してください。</p>
 
             <form method="post" action="{{ url_for('index') }}">
@@ -156,6 +220,8 @@
 
                 <button type="submit">タブ譜を作成</button>
             </form>
+            </section>
+            </div>
         </section>
 
         {% if tab %}

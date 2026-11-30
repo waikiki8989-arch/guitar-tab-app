@@ -21,12 +21,29 @@ class TabEditor {
         this.decorate();
     }
 
+    setData(data) {
+        this.data = data;
+        this.osmd = window.scorePlayer?.osmd || this.osmd;
+        this.byTime = new Map(data.note_map.map(note => [`${note.voice || 1}:${note.start.toFixed(7)}`, note]));
+        window.fretboardEditor?.setData(data);
+        this.decorate();
+    }
+
     select(noteId) {
         window.scorePlayer?.stop();
+        if (window.scoreEditor?.isAddMode?.() || window.scoreDirectEditor?.isPositionAddMode?.()) return;
         if (this.data.arrangement && this.data.note_map.some(n => n.note_id === noteId && n.role !== 'melody')) {
+            if (window.scoreDirectEditor) {
+                window.scoreDirectEditor.selectArrangement(noteId);
+                return;
+            }
             document.getElementById('arr-select-id').value = noteId;
             document.getElementById('arr-select-form').requestSubmit(document.getElementById('arr-select-submit'));
             return;
+        }
+        if (window.fretboardEditor) {
+            window.fretboardEditor.selectNote(noteId);
+            if (window.scoreEditor?.isAddMode?.()) return;
         }
         document.getElementById('tab-note-id').value = noteId;
         document.getElementById('tab-select-form').requestSubmit(document.getElementById('tab-select-submit'));
@@ -34,7 +51,7 @@ class TabEditor {
 
     decorate() {
         const sheet = document.getElementById('score-sheet');
-        sheet.querySelectorAll('.tab-hit, .tab-rest-copy, .tab-rhythm').forEach(el => el.remove());
+        sheet.querySelectorAll('.tab-hit, .tab-rest-copy, .tab-rhythm, .tab-duration-handle').forEach(el => el.remove());
         for (const measures of this.osmd.GraphicSheet.MeasureList) {
             const upperRests = new Map();
             const upperGraphics = new Map();
@@ -75,7 +92,7 @@ class TabEditor {
                             }
                             const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
                             for (const [key, value] of Object.entries({x: box.x - 3, y: box.y - 3, width: box.width + 6, height: box.height + 6,
-                                rx: 4, tabindex: 0, role: 'button', 'data-tab-note': mapped.note_id, 'data-staff': staff,
+                                rx: 4, tabindex: 0, role: 'button', 'data-tab-note': mapped.note_id, 'data-start': mapped.start, 'data-staff': staff,
                                 'data-role': mapped.role || 'melody',
                                 'aria-label': `${({melody: 'メロディー', bass: 'ベース', accompaniment: '伴奏'})[mapped.role || 'melody']}・開始${mapped.start}の${staff === 1 ? 'TAB' : '五線譜'}音符を選択${mapped.missing ? '（未変換）' : ''}`,
                                 'aria-pressed': String(mapped.note_id === this.selected)})) rect.setAttribute(key, value);
@@ -87,6 +104,16 @@ class TabEditor {
                                 if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.select(mapped.note_id); }
                             });
                             svg.appendChild(rect);
+                            if (staff === 1 && window.scoreEditor?.startDurationDrag) {
+                                const handle = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                                handle.setAttribute('x', box.x + box.width - 3); handle.setAttribute('y', box.y - 3);
+                                handle.setAttribute('width', '8'); handle.setAttribute('height', box.height + 6);
+                                handle.setAttribute('rx', '3'); handle.classList.add('tab-duration-handle');
+                                handle.setAttribute('aria-label', '音価をドラッグして変更');
+                                handle.setAttribute('tabindex', '0');
+                                handle.addEventListener('pointerdown', event => window.scoreEditor.startDurationDrag(event, mapped.note_id));
+                                svg.appendChild(handle);
+                            }
                             if (staff === 1) {
                                 const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
                                 label.setAttribute('x', note.vfnote[0].getAbsoluteX());
@@ -105,3 +132,17 @@ class TabEditor {
         }
     }
 }
+
+// The inspector exposes every server-validated position. These quick buttons
+// only update the form selection; the existing submit action remains the
+// explicit commit step, so an accidental click does not change the score.
+document.querySelectorAll('[data-fingering-position]').forEach(button => {
+    button.addEventListener('click', () => {
+        const select = document.getElementById('tab-position');
+        if (!select) return;
+        select.value = button.dataset.fingeringPosition;
+        document.querySelectorAll('[data-fingering-position]').forEach(item =>
+            item.classList.toggle('selected', item.dataset.fingeringPosition === select.value));
+        select.focus();
+    });
+});

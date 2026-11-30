@@ -1,0 +1,19 @@
+<section class="fretboard-editor" id="fretboard-editor" aria-labelledby="fretboard-heading"
+         data-max-fret="{{ fingering_state.max_fret if fingering_state else 24 }}"
+         data-selected-note="{{ tab_selected.note.note_id if tab_selected else '' }}">
+    <div class="rhythm-editor-heading">
+        <span class="eyebrow">弦・フレット</span>
+        <h3 id="fretboard-heading">フレットボード</h3>
+    </div>
+    <p id="fretboard-empty" class="score-editor-empty">TABまたは五線譜の音符を選択してください。</p>
+    <div id="fretboard-fields" hidden>
+        <p id="fretboard-note-label" class="score-editor-note-label"></p>
+        <p class="fretboard-help">淡色は有効位置、濃色はおすすめ位置です。クリックした位置は仮選択されます。</p>
+        <div id="fretboard-grid" class="fretboard-grid" role="grid" aria-label="6弦ギターフレットボード"></div>
+        <div class="button-row fretboard-actions">
+            <button type="button" id="fretboard-apply">仮選択を適用・固定</button>
+            <button type="button" id="fretboard-unlock" disabled>固定を解除</button>
+        </div>
+        <p id="fretboard-status" class="score-editor-status" role="status"></p>
+    </div>
+</section>

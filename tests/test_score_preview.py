@@ -44,6 +44,8 @@ def test_notation_roundtrip_and_playback_share_the_same_timeline():
     before = selection.to_data(), progression.to_data(), score.notation.copy()
     preview = build_preview(selection, progression, score.notation)
     assert preview['xml'].startswith('<?xml ')  # OSMD requires a declaration for string input.
+    assert preview['note_map'][0]['note_id'] == selection.selected_notes[0].note_id
+    assert preview['note_map'][0]['duration'] == str(selection.selected_notes[0].duration)
     parsed = parse_score(preview['xml'].encode())
     assert [(n.pitch, n.start, n.duration) for n in parsed.notes] == [(n.pitch, n.start, n.duration) for n in selection.selected_notes]
     # Also validate with the full music21 importer, independent of our parser.
@@ -70,6 +72,10 @@ def test_bass_unset_nc_and_unsupported_chords():
     root = ET.fromstring(preview['xml'])
     assert [w.text for w in root.findall('.//words')] == ['C/E', 'Dm7/G', 'N.C.', 'E [maj9]', 'G7']
     assert max(e['end'] for e in chords) == preview['end'] == 11
+    assert [(item['name'], item['start'], item['end']) for item in preview['chord_map']] == [
+        ('C/E', 1.0, 2.0), ('Dm7/G', 2.0, 5.0), ('N.C.', 5.0, 6.0),
+        ('E [maj9]', 6.0, 9.0), ('G7', 9.0, 11.0),
+    ]
 
 
 def test_triplet_gap_is_triplet_rest_then_half_rest():
@@ -122,6 +128,8 @@ def test_web_preview_updates_after_selection_and_chord_edits():
     data = json.loads(re.search(r'<script id="score-preview-data" type="application/json">(.*?)</script>', response.text, re.S)[1])
     assert '<words>Am</words>' in data['xml']
     assert state_serializer().loads(token(response))['notation'] == state['notation']
+    assert 'score_direct_editor.js' in response.text
+    assert 'id="score-chord-strip"' in response.text
 
 
 def test_title_is_safe_in_json_script():

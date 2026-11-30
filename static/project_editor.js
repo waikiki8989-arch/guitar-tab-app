@@ -31,6 +31,16 @@
     });
     window.addEventListener('pageshow', () => { navigating = false; });
 
+    // AJAX score commands are already committed, so they do not belong to
+    // pendingForms, but they do make the downloadable project dirty.
+    window.addEventListener('score-state-changed', () => {
+        if (!hasProject) return;
+        dirty = true;
+        revision++;
+        panel.dataset.dirty = 'true';
+        status.textContent = '楽譜を編集しました。保存前にプロジェクトを保存してください。';
+    });
+
     // Capture phase runs before the playback submit handler; canceled replacements keep playing state intact.
     document.addEventListener('submit', event => {
         const form = event.target;

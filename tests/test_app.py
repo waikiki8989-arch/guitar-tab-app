@@ -14,6 +14,16 @@ def test_index_page():
     assert "Guitar Tab App" in response.text
 
 
+def test_musicxml_import_is_temporarily_hidden(monkeypatch):
+    monkeypatch.setitem(app.config, "SHOW_MUSICXML_IMPORT", False)
+    response = app.test_client().get("/")
+
+    assert response.status_code == 200
+    assert 'id="musicxml-entry"' not in response.text
+    assert "ピアノ譜を読み込む" not in response.text
+    assert "ピアノ楽譜PDF" in response.text
+
+
 def test_generate_tab_from_form():
     client = app.test_client()
 

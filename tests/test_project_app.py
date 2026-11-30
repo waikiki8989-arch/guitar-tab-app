@@ -69,6 +69,37 @@ def test_full_arrangement_restores_without_original_file_and_can_edit_again(monk
     assert len(json.loads(download(client, changed).data)['data']['arrangement']['notes']) == 3
 
 
+def test_project_with_tab_document_opens_dedicated_tab_editor():
+    client = app.test_client()
+    response = ready(client)
+    document = json.loads(download(client, response).data)
+    measures = document['data']['progression']['measures']
+    end = str(int(measures[-1]['start']) + int(measures[-1]['duration']))
+    document['data']['tab_document'] = {
+        'version': 1,
+        'end': end,
+        'capo': 0,
+        'bpm': 100,
+        'measures': [
+            {'number': measure['number'], 'start': measure['start'], 'duration': measure['duration']}
+            for measure in measures
+        ],
+        'events': [{
+            'event_id': 'event-1', 'source_note_id': None, 'role': 'melody',
+            'start': measures[0]['start'], 'duration': '1', 'pitch': 'E4',
+            'string': 1, 'fret': 0, 'tie': None, 'dots': 0, 'rest': False,
+        }],
+    }
+    opened = open_project(client, json.dumps(document).encode())
+    assert opened.status_code == 302
+    location = opened.headers['Location']
+    assert location.startswith('/tab-editor?score_state=')
+    editor = client.get(location)
+    assert editor.status_code == 200
+    assert 'id="dedicated-tab-editor"' in editor.text
+    assert 'TAB譜を編集する' in editor.text
+
+
 @pytest.mark.parametrize('phase', ['imported', 'unconfirmed', 'confirmed', 'missing', 'invalid_lock', 'removed'])
 def test_save_restore_at_each_stage_including_unconverted_and_invalid_locks(phase):
     client = app.test_client()

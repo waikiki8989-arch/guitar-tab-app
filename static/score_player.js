@@ -1,7 +1,6 @@
 /* Local-only Web Audio preview; score beats are independent of playback speed. */
 class ScorePlayer {
     constructor(data, osmd) {
-        this.data = data;
         this.osmd = osmd;
         this.context = null;
         this.active = new Set();
@@ -10,14 +9,7 @@ class ScorePlayer {
         this.rate = 1;
         this.mode = 'melody';
         this.generation = 0;
-        this.tempos = data.tempos.map((tempo, i) => ({...tempo, seconds: 0}));
-        for (let i = 1; i < this.tempos.length; i++) {
-            const previous = this.tempos[i - 1];
-            this.tempos[i].seconds = previous.seconds + (this.tempos[i].start - previous.start) * 60 / previous.bpm;
-        }
-        this.end = this.secondsAt(data.end);
-        this.events = data.events.map(event => ({...event, start: this.secondsAt(event.start), end: this.secondsAt(event.end)}));
-        this.candidateEvents = data.candidate_preview?.events.map(event => ({...event, start: this.secondsAt(event.start), end: this.secondsAt(event.end)}));
+        this.setData(data);
         this.audition = false;
         this.status = document.getElementById('playback-status');
         this.positionLabel = document.getElementById('playback-position');
@@ -46,6 +38,27 @@ class ScorePlayer {
         window.addEventListener('pagehide', () => this.stop());
         this.status.textContent = '再生できます。';
         this.setZoom(this.zoom);
+        this.controls();
+    }
+
+    setData(data) {
+        this.data = data;
+        this.tempos = data.tempos.map(tempo => ({...tempo, seconds: 0}));
+        for (let i = 1; i < this.tempos.length; i++) {
+            const previous = this.tempos[i - 1];
+            this.tempos[i].seconds = previous.seconds + (this.tempos[i].start - previous.start) * 60 / previous.bpm;
+        }
+        this.end = this.secondsAt(data.end);
+        this.events = data.events.map(event => ({...event, start: this.secondsAt(event.start), end: this.secondsAt(event.end)}));
+        this.candidateEvents = data.candidate_preview?.events.map(event => ({...event, start: this.secondsAt(event.start), end: this.secondsAt(event.end)}));
+    }
+
+    async replacePreview(data) {
+        this.stop();
+        this.setData(data);
+        await this.osmd.load(data.xml);
+        this.osmd.render();
+        if (window.tabEditor) window.tabEditor.setData(data);
         this.controls();
     }
 
@@ -229,6 +242,10 @@ class ScorePlayer {
         osmd.render();
         window.scorePlayer = new ScorePlayer(data, osmd);
         if (data.guitar) window.tabEditor = new TabEditor(data, osmd);
+        window.dispatchEvent(new CustomEvent('score-editor-ready', {detail: {data, osmd}}));
+        // score_editor.js is loaded after this player; run one more decoration
+        // pass once all deferred editor scripts have registered their handlers.
+        setTimeout(() => window.tabEditor?.decorate(), 0);
     } catch (error) {
         status.textContent = '五線譜を表示できませんでした。音符の選択や記譜内容を確認してください。';
         console.error(error);
