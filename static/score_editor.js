@@ -52,12 +52,16 @@
         const current = note(selected);
         empty.hidden = Boolean(current);
         fields.hidden = !current;
+        $('score-editor-selection-badge').textContent = current ? '選択中' : '未選択';
+        $('score-editor-selection-badge').classList.toggle('is-selected', Boolean(current));
         document.querySelectorAll('.score-note-hit').forEach(element => {
             element.classList.toggle('selected', element.dataset.noteId === selected);
             element.setAttribute('aria-pressed', String(element.dataset.noteId === selected));
         });
         if (!current) return;
-        $('score-editor-note-label').textContent = `${current.pitch || '音符'}・小節${current.measure || '未指定'}・開始${current.start}`;
+        $('score-editor-note-label').textContent = `${current.pitch || '音符'}・小節${current.measure || '未指定'}`;
+        $('score-editor-note-meta').textContent = `開始 ${current.start}拍 · ${current.duration}拍${current.dots ? ' · 付点' : ''}`;
+        $('score-editor-pitch').value = current.pitch || '';
         $('score-editor-start').value = String(current.start);
         ensureDurationOption(current.duration);
         $('score-editor-duration').value = String(current.duration);
@@ -65,6 +69,10 @@
         $('score-editor-tie').value = current.tie || '';
         $('score-editor-tuplet').value = current.tuplet_actual
             ? `${current.tuplet_actual}:${current.tuplet_normal}` : '';
+        document.querySelectorAll('[data-note-duration]').forEach(button => {
+            button.classList.toggle('selected', button.dataset.noteDuration === String(current.duration));
+        });
+        $('score-editor-dot-toggle').classList.toggle('selected', Number(current.dots || 0) > 0);
     }
 
     function decorateScore() {
@@ -253,6 +261,37 @@
         tie: $('score-editor-tie').value,
         ...parseTuplet($('score-editor-tuplet').value),
     })));
+    document.querySelectorAll('[data-note-duration]').forEach(button => button.addEventListener('click', () => safe(() => {
+        const current = note(selected);
+        if (!current) throw new Error('先に楽譜上の音符を選択してください。');
+        return command({type: 'set_duration', note_id: selected, start: current.start,
+            duration: button.dataset.noteDuration, dots: Number($('score-editor-dots').value),
+            tie: $('score-editor-tie').value, ...parseTuplet($('score-editor-tuplet').value)});
+    })));
+    $('score-editor-dot-toggle').addEventListener('click', () => safe(() => {
+        const current = note(selected);
+        if (!current) throw new Error('先に楽譜上の音符を選択してください。');
+        const dots = Number(current.dots || 0) > 0 ? 0 : 1;
+        return command({type: 'set_duration', note_id: selected, start: current.start,
+            duration: current.duration, dots, tie: current.tie,
+            ...parseTuplet($('score-editor-tuplet').value)});
+    }));
+    $('score-editor-pitch-apply').addEventListener('click', () => safe(() => command({
+        type: 'set_pitch', note_id: selected, pitch: $('score-editor-pitch').value,
+    })));
+    $('score-editor-pitch').addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            $('score-editor-pitch-apply').click();
+        }
+    });
+    $('score-editor-delete').addEventListener('click', () => safe(async () => {
+        if (!note(selected)) throw new Error('先に楽譜上の音符を選択してください。');
+        await command({type: 'delete_note', note_id: selected});
+        selected = null;
+        render();
+        status('音符を削除しました。');
+    }));
     $('score-editor-split').addEventListener('click', () => safe(() => {
         const current = note(selected);
         if (!current) return;

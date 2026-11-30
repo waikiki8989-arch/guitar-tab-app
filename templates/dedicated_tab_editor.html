@@ -6,13 +6,31 @@
     <title>TAB譜編集</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body class="dedicated-tab-page">
-<main>
-    <p><a href="{{ url_for('pdf_preview_page') }}">PDF確認画面へ戻る</a></p>
-    <h1>TAB譜編集</h1>
+<body class="app-body dedicated-tab-page">
+<main class="app-shell dedicated-shell">
+    <header class="app-header dedicated-header">
+        <div class="app-header-copy">
+            <p class="app-kicker">TAB EDITOR</p>
+            <h1>TAB譜を編集する</h1>
+            <p>音符を選び、弦・フレット・音価を調整して、演奏しやすいTAB譜に仕上げます。</p>
+        </div>
+        <a class="button button-secondary dedicated-back-link" href="{{ url_for('pdf_preview_page') }}">PDF確認画面へ戻る</a>
+    </header>
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
     {% if state %}
-    <p>PDFから生成したTABを直接編集できます。標準チューニング、0〜24フレット、正確な分数の時間情報を使用します。</p>
+    <section class="dedicated-workflow-overview" aria-labelledby="dedicated-workflow-heading">
+        <div>
+            <p class="section-kicker">現在の作業</p>
+            <h2 id="dedicated-workflow-heading">生成したTAB譜を編集中</h2>
+            <p class="dedicated-workspace-meta">標準チューニング · 0〜24フレット · 分数の時間情報</p>
+        </div>
+        <nav class="dedicated-workflow-steps" aria-label="TAB編集の流れ">
+            <a class="dedicated-workflow-step is-current" href="#dedicated-tab-heading"><span>確認</span><small>TAB譜を表示</small></a>
+            <a class="dedicated-workflow-step" href="#dedicated-inspector-heading"><span>編集</span><small>音符を調整</small></a>
+            <a class="dedicated-workflow-step" href="#tab-document-save"><span>保存</span><small>出力・印刷</small></a>
+        </nav>
+    </section>
+    <p class="dedicated-intro">TAB譜の数字を選択すると、右側の編集パネルとフレットボードから押さえ方を変更できます。</p>
     <div id="dedicated-tab-editor" data-score-state="{{ state_token }}">
         <section class="dedicated-edit-guide" aria-labelledby="dedicated-edit-guide-heading">
             <h2 id="dedicated-edit-guide-heading">編集の流れ</h2>
@@ -24,24 +42,47 @@
             <p>再生中は赤い縦線がTAB譜の演奏位置を追従します。</p>
         </section>
         <div class="dedicated-toolbar" aria-label="TAB編集ツール">
-            <label class="dedicated-tempo-control" for="tab-document-bpm">BPM
-                <input id="tab-document-bpm" type="number" min="30" max="300" step="1" value="{{ state.tab_document.bpm }}" inputmode="numeric" aria-describedby="tab-document-bpm-help">
-            </label>
-            <button type="button" id="tab-document-bpm-apply">BPMを反映</button>
-            <button type="button" data-command="save" id="tab-document-save">保存</button>
-            <button type="button" data-command="undo" id="tab-document-undo">元に戻す</button>
-            <button type="button" data-command="redo" id="tab-document-redo">やり直す</button>
-            <button type="button" data-command="play" id="tab-document-play">再生</button>
-            <button type="button" data-command="stop" id="tab-document-stop" disabled>停止</button>
-            <button type="button" data-command="download-xml" id="tab-document-xml">MusicXML出力</button>
-            <button type="button" id="tab-document-print">印刷</button>
+            <div class="dedicated-toolbar-group dedicated-toolbar-transport">
+                <label class="dedicated-tempo-control" for="tab-document-bpm">BPM
+                    <input id="tab-document-bpm" type="number" min="30" max="300" step="1" value="{{ state.tab_document.bpm }}" inputmode="numeric" aria-describedby="tab-document-bpm-help">
+                </label>
+                <button type="button" id="tab-document-bpm-apply">BPMを反映</button>
+                <button type="button" data-command="play" id="tab-document-play">再生</button>
+                <button type="button" data-command="stop" id="tab-document-stop" disabled>停止</button>
+            </div>
+            <div class="dedicated-toolbar-group dedicated-toolbar-history">
+                <button type="button" data-command="undo" id="tab-document-undo">元に戻す</button>
+                <button type="button" data-command="redo" id="tab-document-redo">やり直す</button>
+            </div>
+            <div class="dedicated-toolbar-group dedicated-toolbar-output">
+                <button type="button" data-command="save" id="tab-document-save">保存</button>
+                <button type="button" data-command="download-xml" id="tab-document-xml">MusicXML出力</button>
+                <button type="button" id="tab-document-print">印刷</button>
+            </div>
         </div>
         <p id="tab-document-bpm-help" class="dedicated-tempo-help">30〜300の範囲で、四分音符の1分あたりの拍数を指定します。</p>
         <p id="tab-document-status" role="status">音符を選択してください。</p>
         <div class="dedicated-editor-grid">
             <section class="dedicated-tab-panel" aria-labelledby="dedicated-tab-heading">
+                <section class="dedicated-piano-panel" aria-labelledby="dedicated-piano-heading">
+                    <div class="dedicated-piano-heading-row">
+                        <div>
+                            <h2 id="dedicated-piano-heading">ピアノ譜</h2>
+                            <p>PDFから読み込んだ元の音高を表示しています。右方向へスクロールして曲全体を確認できます。</p>
+                        </div>
+                        <div class="dedicated-score-badges">
+                            <span class="dedicated-score-badge">元の音高</span>
+                            <span class="dedicated-score-badge">Key: {{ piano_key_label }}</span>
+                        </div>
+                    </div>
+                    <div id="dedicated-piano-scroll" class="dedicated-piano-scroll" role="region" aria-label="ピアノ譜（音符を選択・横スクロール可能）" tabindex="0">
+                        <div id="dedicated-piano-score"></div>
+                        <div id="tab-playback-cursor-piano" class="tab-playback-cursor tab-playback-cursor-piano" aria-hidden="true"></div>
+                    </div>
+                </section>
                 <h2 id="dedicated-tab-heading">TAB譜表示</h2>
-                <p class="dedicated-tab-help">小節は横方向に並んでいます。数字をクリックすると音符を編集できます。</p>
+                <p class="dedicated-tab-help">ピアノ譜の音符またはTAB譜の数字をクリックすると、右側の編集パネルで音符を編集できます。</p>
+                <p class="dedicated-capo-badge" aria-label="カポ位置">カポ：{{ state.tab_document.capo }}フレット{% if state.tab_document.capo == 0 %}（なし）{% endif %}</p>
                 <div id="dedicated-tab-scroll" class="dedicated-tab-scroll" role="region" aria-label="TAB譜表示（横スクロール可能）" tabindex="0">
                     <div class="dedicated-tab-measures">
                         {% for measure in layout %}
@@ -50,7 +91,7 @@
                             <div class="dedicated-tab-lines">
                                 {% for string in [1,2,3,4,5,6] %}
                                 <div class="dedicated-tab-line"><span class="dedicated-string-label">{{ {1:'e',2:'B',3:'G',4:'D',5:'A',6:'E'}[string] }}|</span>
-                                {% for column in measure.columns %}<span class="dedicated-tab-cell">{% for event in column.events if event.string == string or (event.rest and string == 1) or (not event.rest and event.string is none and string == 1) %}<button type="button" class="dedicated-tab-event{% if event.event_id == state.selected %} selected{% endif %}{% if event.rest %} rest{% endif %}{% if not event.rest and event.string is none %} missing{% endif %}" data-event-id="{{ event.event_id }}" data-start="{{ column.start }}" aria-label="{{ event.event_id }}・開始{{ column.start }}・{{ string }}弦・{{ event.fret if event.fret is not none else ('未変換' if not event.rest else '休符') }}">{{ '𝄽' if event.rest else ('×' if event.string is none else event.fret) }}</button>{% else %}-{% endfor %}</span>{% endfor %}</div>
+                                {% for column in measure.columns %}<span class="dedicated-tab-cell" style="--tab-column-width: {{ column.width_percent }}%;">{% for event in column.events if event.string == string or (event.rest and string == 1) or (not event.rest and event.string is none and string == 1) %}<button type="button" class="dedicated-tab-event{% if event.event_id == state.selected %} selected{% endif %}{% if event.rest %} rest{% endif %}{% if not event.rest and event.string is none %} missing{% endif %}{% if event.tie %} tie-{{ event.tie }}{% endif %}" data-event-id="{{ event.event_id }}" data-start="{{ column.start }}" aria-label="{{ event.event_id }}・開始{{ column.start }}・{{ string }}弦・{{ event.fret if event.fret is not none else ('未変換' if not event.rest else '休符') }}{% if event.tie %}・タイ{{ event.tie }}{% endif %}">{{ '𝄽' if event.rest else ('×' if event.string is none else event.fret) }}</button>{% else %}-{% endfor %}</span>{% endfor %}</div>
                                 {% endfor %}
                             </div>
                         </div>
@@ -58,14 +99,48 @@
                     </div>
                     <div id="tab-playback-cursor-tab" class="tab-playback-cursor tab-playback-cursor-tab" aria-hidden="true"></div>
                 </div>
+                <section id="guitar-fretboard-panel" class="guitar-fretboard-panel" hidden aria-labelledby="guitar-fretboard-heading">
+                    <div class="guitar-fretboard-heading-row">
+                        <div>
+                            <h2 id="guitar-fretboard-heading">ギターフレットボード</h2>
+                            <p id="guitar-fretboard-status">選択した音符の音高に合う位置を表示します。弦・フレットを押すと運指を変更できます。</p>
+                            <div class="fretboard-legend" aria-label="フレットボードの色の意味">
+                                <span><i class="fretboard-legend-same"></i>同じ音高</span>
+                                <span><i class="fretboard-legend-selected"></i>現在の運指</span>
+                                <span><i class="fretboard-legend-open"></i>開放弦</span>
+                            </div>
+                        </div>
+                        <span id="guitar-fretboard-pitch" class="guitar-fretboard-pitch"></span>
+                    </div>
+                    <div class="guitar-fretboard-scroll" role="region" aria-label="ギターフレットボード（横スクロール可能）" tabindex="0">
+                        <div class="fretboard-scroll-hint">左右にスクロールしてフレットを探せます</div>
+                        <div id="guitar-fretboard" class="guitar-fretboard"></div>
+                    </div>
+                </section>
             </section>
             <aside class="dedicated-inspector" aria-labelledby="dedicated-inspector-heading">
                 <h2 id="dedicated-inspector-heading">音符編集</h2>
-                <p id="tab-selected-label" class="tab-selected-label">未選択：TAB譜の数字をクリックしてください。</p>
+                <p id="tab-selected-label" class="tab-selected-label">未選択：ピアノ譜の音符またはTAB譜の数字をクリックしてください。</p>
                 <fieldset class="dedicated-edit-fieldset"><legend>選択音符の編集</legend>
+                <div class="dedicated-note-card"><span>選択中</span><strong id="tab-selected-note-title">音符を選択してください</strong><small id="tab-selected-note-meta"></small></div>
+                <div class="dedicated-note-toolbar" aria-label="音価のクイック編集">
+                    <span>音価</span>
+                    <button type="button" class="dedicated-note-tool" data-tab-duration="4" aria-label="全音符">𝅝</button>
+                    <button type="button" class="dedicated-note-tool" data-tab-duration="2" aria-label="2分音符">𝅗𝅥</button>
+                    <button type="button" class="dedicated-note-tool" data-tab-duration="1" aria-label="4分音符">♩</button>
+                    <button type="button" class="dedicated-note-tool" data-tab-duration="1/2" aria-label="8分音符">♪</button>
+                    <button type="button" class="dedicated-note-tool" data-tab-duration="1/4" aria-label="16分音符">𝅘𝅥</button>
+                    <button type="button" id="tab-document-dot-toggle" class="dedicated-note-tool dedicated-note-tool-text">付点</button>
+                    <button type="button" id="tab-document-tie-toggle" class="dedicated-note-tool dedicated-note-tool-text">タイ</button>
+                </div>
                 <label>弦 <select id="tab-document-string"><option value="1">1弦</option><option value="2">2弦</option><option value="3">3弦</option><option value="4">4弦</option><option value="5">5弦</option><option value="6">6弦</option></select></label>
                 <label>フレット <input id="tab-document-fret" type="number" min="0" max="24" inputmode="numeric"></label>
-                <label>音価 <select id="tab-document-duration"><option value="4">全音符</option><option value="2">2分音符</option><option value="1" selected>4分音符</option><option value="1/2">8分音符</option><option value="1/4">16分音符</option><option value="3/2">付点2分音符</option><option value="3/4">付点4分音符</option></select></label>
+                <label>音価 <select id="tab-document-duration"><option value="4">全音符</option><option value="2">2分音符</option><option value="1" selected>4分音符</option><option value="1/2">8分音符</option><option value="1/4">16分音符</option><option value="3/2" data-dots="1">付点4分音符</option><option value="3/4" data-dots="1">付点8分音符</option></select></label>
+                <details class="dedicated-edit-details"><summary>詳細設定（開始位置・付点・タイ）</summary>
+                    <label>開始位置 <input id="tab-document-start" type="text" inputmode="decimal" pattern="[0-9]+(/[0-9]+)?([.][0-9]+)?"></label>
+                    <label>付点 <select id="tab-document-dots"><option value="0">なし</option><option value="1">1つ</option><option value="2">2つ</option><option value="3">3つ</option></select></label>
+                    <label>タイ <select id="tab-document-tie"><option value="">なし</option><option value="start">開始（次の同音符まで）</option><option value="stop">終了（前の同音符から）</option><option value="continue">継続</option></select></label>
+                </details>
                 <div class="button-row"><button type="button" id="tab-document-apply">変更を確定</button><button type="button" id="tab-document-delete">削除</button></div>
                 <button type="button" id="tab-document-rest">選択音符を休符にする</button>
                 </fieldset>
@@ -79,17 +154,9 @@
                 <p class="help">数字キーで選択中のフレットを入力、↑↓で増減、Enterで確定、Escapeで入力を戻せます。</p>
             </aside>
         </div>
-        <section id="guitar-fretboard-panel" class="guitar-fretboard-panel" hidden aria-labelledby="guitar-fretboard-heading">
-            <div class="guitar-fretboard-heading-row">
-                <div>
-                    <h2 id="guitar-fretboard-heading">ギターフレットボード</h2>
-                    <p id="guitar-fretboard-status">選択した音符の音高に合う位置を表示します。弦・フレットを押すと運指を変更できます。</p>
-                </div>
-                <span id="guitar-fretboard-pitch" class="guitar-fretboard-pitch"></span>
-            </div>
-            <div class="guitar-fretboard-scroll"><div id="guitar-fretboard" class="guitar-fretboard"></div></div>
-        </section>
         <script id="tab-document-data" type="application/json">{{ state.tab_document|tojson }}</script>
+        <script id="tab-piano-score-data" type="application/json">{{ piano_score_xml|tojson }}</script>
+        <script defer src="{{ url_for('static', filename='vendor/opensheetmusicdisplay-2.1.2.min.js') }}"></script>
         <script defer src="{{ url_for('static', filename='dedicated_tab_editor.js') }}"></script>
     </div>
     {% else %}

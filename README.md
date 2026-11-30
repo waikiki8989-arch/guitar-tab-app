@@ -1,21 +1,24 @@
 # Guitar Tab App
 
-Flaskで動くギターTAB作成・ソロギター編曲アプリです。
+Flaskで動作する、ギターTAB作成・ソロギター編曲アプリです。
+MusicXMLやPDFの楽譜を読み込み、五線譜とTABを確認しながら音符・コード・運指を編集できます。
 
-- コード・フレット入力からTABを生成
-- MusicXMLの読み込み、音符・コード・メロディーの編集
-- PDFのOMR認識結果からTABを生成
-- ギター運指、カポ、ベース・伴奏の編集
-- 五線譜・TABの表示、再生、印刷
-- プロジェクトJSONの保存・再読み込み
-- MusicXMLの出力
+## 主な機能
 
-アプリ全体の責務とファイル構成は [ARCHITECTURE.md](ARCHITECTURE.md) を参照してください。
-開発ルールは [AGENTS.md](AGENTS.md)、スキルの手順は `skills/` を参照してください。
+- MusicXMLの読み込み・編集・出力
+- PDF楽譜のOMR認識結果からTABを作成
+- 五線譜とTABの表示、リズム位置の同期
+- 音符の開始位置、音価、付点、休符、タイの編集
+- タイを反映した音声再生
+- ギターの弦・フレット、運指、カポの編集
+- ベース・伴奏・コード進行の編集
+- 印刷、PDF出力、プロジェクトJSONの保存・再読み込み
 
-## 起動
+構成と責務の詳細は [ARCHITECTURE.md](ARCHITECTURE.md)、開発ルールは [AGENTS.md](AGENTS.md) を参照してください。
 
-Python 3.11以上を使用します。
+## 起動方法
+
+Python 3.11以上が必要です。
 
 ```bash
 python3 -m venv .venv
@@ -23,73 +26,57 @@ python3 -m venv .venv
 .venv/bin/python app.py
 ```
 
-ブラウザで `http://127.0.0.1:5000` を開きます。
+起動後、ブラウザで `http://127.0.0.1:5000` を開きます。
 
-## 主な使い方
+## 基本的な使い方
 
-### MusicXMLからTABを作る
+### MusicXMLからTABを作成する
 
 1. `.musicxml` または `.xml` を読み込む。
-2. 音符を確認し、メロディーを選択・確定する。
-3. 必要に応じてコード進行を編集する。
-4. 運指、カポ、ベース、伴奏を調整する。
-5. 五線譜・TABを確認し、保存・印刷・MusicXML出力を行う。
+2. メロディー、コード、運指、カポを確認・編集する。
+3. 五線譜とTABのリズムが一致していることを確認する。
+4. 音価、休符、付点、タイを必要に応じて編集する。
+5. 再生、印刷、MusicXML出力、プロジェクト保存を行う。
 
-### PDFからTABを作る
+### PDFからTABを作成する
 
 1. PDFを読み込む。
-2. 対象ページを選択する。
-3. OMRで楽譜を認識する。
-4. 変換モード、カポ、最大フレットなどを指定する。
-5. 認識結果と未変換音・警告を確認する。
+2. 対象ページを選択してOMR認識を実行する。
+3. 変換モード、カポ、最大フレットなどを指定する。
+4. 認識結果、未変換音、警告を確認して編集する。
 
-## 対応範囲と重要な仕様
+## 音楽データの仕様
 
-- MusicXMLは非圧縮の `score-partwise` 形式に対応する。
-- MusicXMLの入力上限は2 MiB。
+- 時間、開始位置、音価は `Fraction` で正確に扱う。
+- 休符による時間の空白を詰めない。
+- MusicXMLの元データと編集状態を分けて管理する。
+- `note_id` は同じ楽譜を再解析しても安定させる。
+- 五線譜の音高、ギターの実音、TABの弦・フレットを区別する。
+- ギターの音域外の音は別の音に変更せず、TABの `×` と警告で示す。
+- タイでつながった音符は、再生時に1つの連続した音として扱い、途中で再アタックしない。
+- 五線譜とTABは、音符の開始位置と経過時間に基づいて配置する。
+
+## MusicXMLの安全性と対応範囲
+
+- 対応形式は非圧縮の `score-partwise` MusicXML。
+- 入力サイズは2 MiB以下。
 - `.mxl`、PDF、画像、`score-timewise` はMusicXML入力として扱わない。
 - 外部DTD、外部エンティティ、外部参照は許可しない。
-- アップロードされたMusicXMLはサーバー上に保存しない。
-- 音楽上の時間、開始位置、音価は `Fraction` で正確に保持する。
-- 休符による時間の空白を詰めない。
-- 元の音符情報を直接変更しない。
-- `note_id` は同じ楽譜の再解析でも安定させる。
-- 音域外の音を別の音へ黙って変更せず、TABの `×` と警告で示す。
+- アップロードされたMusicXMLはサーバーに保存しない。
 - 未対応のコードや記譜は、可能な限り元情報と警告を保持する。
 - 反復は展開せず、読み込んだ記譜順を使用する。
 
-## コード・メロディー・運指
-
-対応するコード記号の例：
-
-```text
-C       Am       G7       CM7       Dm7
-Bdim    Caug     Dsus4    F#m7/C#   N.C.
-```
-
-コード候補の推定はルールベースで行い、調性や高度な和声解析は行いません。
-
-運指では、次の情報を分けて扱います。
-
-- 元の音高
-- ギター実音
-- 五線譜表示用音高
-- TABの弦・フレット
-- カポ後の表示フレットと物理フレット
-
 ## 保存と出力
 
-プロジェクトJSONには、音符選択、コード、運指、編曲、出力設定などを保存できます。
+プロジェクトJSONには、音符選択、コード、運指、編曲、出力設定などを保存します。
 保存済みプロジェクトは、元のMusicXMLがなくても編集を再開できます。
 
-MusicXML出力では、五線譜とTAB、コード、休符、付点、三連符、タイなどを可能な範囲で保持します。
-対応できないリズムや記譜は、出力前に警告またはエラーとして表示します。
+MusicXML出力では、五線譜・TAB、コード、休符、付点、三連符、タイなどを可能な範囲で保持します。
+対応できないリズムや記譜は、警告またはエラーとして表示します。
 
-作業再開には、出力したMusicXMLではなくプロジェクトJSONを使用してください。
+編集の再開には、出力したMusicXMLではなくプロジェクトJSONを使用してください。
 
 ## テスト
-
-通常の確認：
 
 ```bash
 .venv/bin/python -m pytest -q
@@ -97,13 +84,13 @@ MusicXML出力では、五線譜とTAB、コード、休符、付点、三連符
 git diff --check
 ```
 
-再生JavaScriptの確認（Node.jsがある環境）：
+Node.jsが利用できる場合は、再生JavaScriptのテストも実行します。
 
 ```bash
 node tests/score_player.test.cjs
 ```
 
-画面操作の確認にはPlaywrightとChromiumが必要です。
+画面操作テストにはPlaywrightとChromiumが必要です。
 
 ```bash
 .venv/bin/python tests/browser_fingering.py
@@ -111,20 +98,20 @@ node tests/score_player.test.cjs
 .venv/bin/python tests/browser_arrangement.py
 .venv/bin/python tests/browser_project.py
 .venv/bin/python tests/browser_export.py
+.venv/bin/python tests/browser_dedicated_tab_editor.py
 ```
 
-Playwrightの追加インストール方法や、MuseScore・MusicXMLスキーマを使った実機検証は、必要なときに各テストと履歴を確認してください。
+## 主要ファイル
 
-## 開発用ファイル
-
-| ファイル | 内容 |
+| ファイル・ディレクトリ | 内容 |
 |---|---|
-| `ARCHITECTURE.md` | アプリ全体の責務と依存関係 |
-| `AGENTS.md` | リポジトリ固有の開発ルール |
-| `guitar_tab/` | 責務別に整理した実装コード |
-| ルート直下の各 `.py` | 既存importを維持するための互換ラッパー |
-| `skills/` | 作業別のCodexスキル |
-| `tests/fixtures/` | MusicXMLのテストデータ |
-| `tests/test_*.py` | Pythonの単体・画面テスト |
-| `tests/browser_*.py` | Playwrightの画面操作テスト |
+| `app.py` | Flaskアプリの入口 |
+| `guitar_tab/` | 音楽データ、編集、編曲、出力の実装 |
+| `templates/` | Flask/Jinjaテンプレート |
+| `static/` | JavaScript、CSS、音声再生、楽譜表示 |
+| `tests/test_*.py` | Pythonテスト |
+| `tests/browser_*.py` | Playwright画面テスト |
 | `tests/score_player.test.cjs` | 再生JavaScriptのテスト |
+| `tests/fixtures/` | MusicXMLなどのテストデータ |
+| `ARCHITECTURE.md` | アプリの構成と依存関係 |
+| `AGENTS.md` | リポジトリ固有の開発ルール |

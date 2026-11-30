@@ -21,6 +21,8 @@ def test_command_api_updates_state_and_preserves_common_history():
     note_id = state(response)["selection"]["notes"][0]["note_id"]
     assert 'id="score-rhythm-editor"' in response.text
     assert 'score_editor.js' in response.text
+    assert 'id="score-editor-pitch"' in response.text
+    assert 'data-note-duration="1/2"' in response.text
 
     changed = command(client, response, {
         "type": "set_duration", "note_id": note_id, "duration": "1/2",

@@ -17,6 +17,7 @@ class QuietHandler(WSGIRequestHandler):
 
 
 def main():
+    app.config['SHOW_MUSICXML_IMPORT'] = True
     server = make_server('127.0.0.1', 0, app, request_handler=QuietHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:

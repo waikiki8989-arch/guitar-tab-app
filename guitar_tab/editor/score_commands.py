@@ -9,6 +9,8 @@ from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
 
+from music21.pitch import Pitch
+
 from ..guitar import arrangement
 from ..guitar.fingering import apply_action, reconcile
 from ..score.chord_progression import ChordProgression
@@ -127,6 +129,18 @@ def _new_note_id(selection, base):
     return candidate
 
 
+def _pitch_name(value):
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 16:
+        raise ValueError("音高はC4、F#4のように指定してください。")
+    try:
+        pitch = Pitch(value.strip().replace("b", "-"))
+        if pitch.midi is None or int(pitch.midi) != pitch.midi:
+            raise ValueError
+    except Exception as exc:
+        raise ValueError("音高はC4、F#4のように指定してください。") from exc
+    return pitch.nameWithOctave.replace("-", "b")
+
+
 def _require_progression(state):
     if state.get("progression") is None:
         raise ValueError("コード進行がない楽譜は編集できません。")
@@ -201,6 +215,17 @@ def _apply_one(state, command):
                                              score_end=progression.end).to_data()
         # Existing automatic fingering depends on timing and must be rebuilt;
         # locked positions are retained and revalidated by reconcile.
+        if updated.get("fingering") is not None:
+            changed_selection = MelodySelection.from_data(updated["selection"])
+            updated["fingering"], _, _ = reconcile(changed_selection, updated["fingering"])
+        return updated
+
+    if kind == "set_pitch":
+        note_id = command.get("note_id")
+        changed_pitch = _pitch_name(command.get("pitch"))
+        updated["selection"] = _update_note(
+            selection, note_id, lambda current: replace(current, pitch=changed_pitch)
+        ).to_data()
         if updated.get("fingering") is not None:
             changed_selection = MelodySelection.from_data(updated["selection"])
             updated["fingering"], _, _ = reconcile(changed_selection, updated["fingering"])

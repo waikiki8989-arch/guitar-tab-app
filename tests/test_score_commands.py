@@ -40,6 +40,18 @@ def test_duration_command_is_atomic_and_supports_undo_redo():
     assert redone["selection"] == changed["selection"]
 
 
+def test_pitch_command_updates_note_and_keeps_editing_state_valid():
+    state = editor_state()
+
+    changed, _, result = apply(state, {
+        "type": "set_pitch", "note_id": "note-1", "pitch": "D4",
+    })
+
+    assert result["changed"]
+    assert next(n for n in changed["selection"]["notes"] if n["note_id"] == "note-1")["pitch"] == "D4"
+    assert changed["fingering"] is not None
+
+
 def test_position_command_accepts_a_valid_non_recommended_position():
     state = editor_state("guitar_fingering.musicxml")
     changed, _, _ = apply(state, {
@@ -96,6 +108,7 @@ def test_chord_and_arrangement_commands_share_the_same_history():
 @pytest.mark.parametrize("command", [
     {"type": "set_duration", "note_id": "note-1", "duration": "0"},
     {"type": "set_duration", "note_id": "note-1", "duration": "999"},
+    {"type": "set_pitch", "note_id": "note-1", "pitch": "not-a-pitch"},
     {"type": "set_tie", "note_id": "note-1", "tie": "invalid"},
     {"type": "unknown"},
 ])

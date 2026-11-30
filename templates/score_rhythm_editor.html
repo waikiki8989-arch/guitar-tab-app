@@ -1,61 +1,87 @@
-<section class="rhythm-editor" id="score-rhythm-editor" data-score-editor
+<section class="rhythm-editor flat-note-editor" id="score-rhythm-editor" data-score-editor
          data-score-state="{{ state_token }}"
          data-command-undo="{{ 'true' if command_history and command_history.undo else 'false' }}"
          data-command-redo="{{ 'true' if command_history and command_history.redo else 'false' }}"
          data-selected-note="{{ tab_selected.note.note_id if tab_selected else '' }}"
          aria-labelledby="rhythm-editor-heading">
-    <div class="rhythm-editor-heading">
-        <span class="eyebrow">音符編集</span>
-        <h3 id="rhythm-editor-heading">リズムインスペクタ</h3>
+    <div class="flat-editor-header">
+        <div class="rhythm-editor-heading">
+            <span class="eyebrow">NOTE EDITOR</span>
+            <h3 id="rhythm-editor-heading">音符を編集</h3>
+            <p>楽譜上の音符を選択して、音高や音価をすぐに変更できます。</p>
+        </div>
+        <span id="score-editor-selection-badge" class="score-editor-selection-badge">未選択</span>
     </div>
     <p id="score-editor-empty" class="score-editor-empty">楽譜上の音符をクリックしてください。</p>
     <div id="score-editor-fields" hidden>
-        <p id="score-editor-note-label" class="score-editor-note-label"></p>
-        <div class="score-editor-fields">
-            <label for="score-editor-start">開始位置</label>
-            <input id="score-editor-start" type="text" inputmode="decimal" pattern="[0-9]+(/[0-9]+)?([.][0-9]+)?">
+        <div class="score-editor-note-card">
+            <span class="score-editor-card-label">選択中の音符</span>
+            <strong id="score-editor-note-label"></strong>
+            <span id="score-editor-note-meta"></span>
+        </div>
+
+        <div class="flat-note-toolbar" aria-label="音符のクイック編集">
+            <div class="flat-tool-group">
+                <span class="flat-tool-label">音価</span>
+                <div class="flat-tool-buttons">
+                    <button type="button" class="flat-note-tool" data-note-duration="4" aria-label="全音符">𝅝</button>
+                    <button type="button" class="flat-note-tool" data-note-duration="2" aria-label="2分音符">𝅗𝅥</button>
+                    <button type="button" class="flat-note-tool" data-note-duration="1" aria-label="4分音符">♩</button>
+                    <button type="button" class="flat-note-tool" data-note-duration="1/2" aria-label="8分音符">♪</button>
+                    <button type="button" class="flat-note-tool" data-note-duration="1/4" aria-label="16分音符">𝅘𝅥</button>
+                </div>
+            </div>
+            <div class="flat-tool-group flat-tool-group-compact">
+                <span class="flat-tool-label">付点</span>
+                <button type="button" id="score-editor-dot-toggle" class="flat-note-tool flat-note-tool-text">付点</button>
+            </div>
+        </div>
+
+        <div class="score-editor-fields flat-note-fields">
+            <label for="score-editor-pitch">音高</label>
+            <div class="flat-input-with-action">
+                <input id="score-editor-pitch" type="text" inputmode="text" pattern="[A-Ga-g][#b]?[-]?[0-9]+" placeholder="例：C4、F#4">
+                <button type="button" id="score-editor-pitch-apply">反映</button>
+            </div>
             <label for="score-editor-duration">音価</label>
             <select id="score-editor-duration">
-                <option value="4">全音符</option>
-                <option value="2">2分音符</option>
-                <option value="1" selected>4分音符</option>
-                <option value="1/2">8分音符</option>
-                <option value="1/4">16分音符</option>
-                <option value="3/2">付点2分音符</option>
-                <option value="3/4">付点4分音符</option>
-                <option value="3/8">付点8分音符</option>
+                <option value="4">全音符</option><option value="2">2分音符</option>
+                <option value="1">4分音符</option><option value="1/2">8分音符</option>
+                <option value="1/4">16分音符</option><option value="3/2">付点2分音符</option>
+                <option value="3/4">付点4分音符</option><option value="3/8">付点8分音符</option>
                 <option value="1/3">3連符</option>
             </select>
-            <label for="score-editor-dots">付点</label>
-            <select id="score-editor-dots">
-                <option value="0">なし</option>
-                <option value="1">1つ</option>
-                <option value="2">2つ</option>
-            </select>
-            <label for="score-editor-tie">タイ</label>
-            <select id="score-editor-tie">
-                <option value="">なし</option>
-                <option value="start">開始</option>
-                <option value="stop">終了</option>
-                <option value="continue">継続</option>
-            </select>
-            <label for="score-editor-tuplet">連符</label>
-            <select id="score-editor-tuplet">
-                <option value="">通常</option>
-                <option value="3:2">3連符（3:2）</option>
-                <option value="5:4">5連符（5:4）</option>
-                <option value="7:4">7連符（7:4）</option>
-                <option value="5:3">5連符（5:3）</option>
-            </select>
+            <label for="score-editor-start">開始位置</label>
+            <input id="score-editor-start" type="text" inputmode="decimal" pattern="[0-9]+(/[0-9]+)?([.][0-9]+)?">
         </div>
+
+        <details class="score-editor-details">
+            <summary>詳細設定（付点・タイ・連符）</summary>
+            <div class="score-editor-fields">
+                <label for="score-editor-dots">付点</label>
+                <select id="score-editor-dots"><option value="0">なし</option><option value="1">1つ</option><option value="2">2つ</option></select>
+                <label for="score-editor-tie">タイ</label>
+                <select id="score-editor-tie"><option value="">なし</option><option value="start">開始</option><option value="stop">終了</option><option value="continue">継続</option></select>
+                <label for="score-editor-tuplet">連符</label>
+                <select id="score-editor-tuplet"><option value="">通常</option><option value="3:2">3連符（3:2）</option><option value="5:4">5連符（5:4）</option><option value="7:4">7連符（7:4）</option><option value="5:3">5連符（5:3）</option></select>
+            </div>
+        </details>
+
         <div class="button-row score-editor-actions">
             <button type="button" id="score-editor-apply">変更を適用</button>
-            <button type="button" id="score-editor-split">音符を分割</button>
-            <button type="button" id="score-editor-merge">前後を結合</button>
+            <button type="button" id="score-editor-delete" class="button-danger">削除</button>
+        </div>
+        <div class="button-row score-editor-secondary-actions">
+            <button type="button" id="score-editor-split" class="button-secondary">音符を分割</button>
+            <button type="button" id="score-editor-merge" class="button-secondary">前後を結合</button>
         </div>
     </div>
-    <div class="score-editor-add-tools">
-        <button type="button" id="score-editor-add-mode">楽譜上で音符を追加</button>
+    <div class="score-editor-add-tools flat-add-tools">
+        <div>
+            <strong>音符を追加</strong>
+            <p>追加モードをオンにして、楽譜上の位置をクリックします。</p>
+        </div>
+        <button type="button" id="score-editor-add-mode">＋ 楽譜上で追加</button>
         <div id="score-editor-add-fields" hidden>
             <label for="score-editor-add-pitch">音名</label>
             <input id="score-editor-add-pitch" value="C4" placeholder="例：C4、F#4">
@@ -65,7 +91,7 @@
             <button type="button" id="score-editor-add-cancel">追加をキャンセル</button>
         </div>
     </div>
-    <div class="button-row score-editor-history">
+    <div class="button-row score-editor-history flat-history-actions">
         <button type="button" id="score-editor-undo" {% if not command_history or not command_history.undo %}disabled{% endif %}>編集を元に戻す</button>
         <button type="button" id="score-editor-redo" {% if not command_history or not command_history.redo %}disabled{% endif %}>編集をやり直す</button>
     </div>

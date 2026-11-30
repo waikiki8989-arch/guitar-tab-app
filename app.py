@@ -3,7 +3,7 @@ from io import BytesIO
 import os
 import secrets
 
-from flask import Flask, render_template, request, send_file, jsonify
+from flask import Flask, redirect, render_template, request, send_file, jsonify, url_for
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 from guitar_tab.score.chord_progression import ChordProgression, KIND_LABELS, SOURCE_LABELS
@@ -39,6 +39,9 @@ restore_project = project.restore
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
 app.config["MAX_FORM_MEMORY_SIZE"] = 12 * 1024 * 1024
+# The piano-score upload remains implemented, but is temporarily hidden from
+# the start screen while the workflow is being reconsidered.
+app.config["SHOW_MUSICXML_IMPORT"] = False
 app.config["SECRET_KEY"] = os.environ.get("GUITAR_TAB_SECRET_KEY") or secrets.token_hex(32)
 
 
@@ -86,6 +89,11 @@ def _tab_editor_token(state):
     })
 
 
+def _tab_editor_key_fifths(state):
+    base = state.get('base') or {}
+    return int(key_fifths(base.get('notation', {})))
+
+
 def _recognize_pdf_page(document, page_number):
     """Recognize a PDF page and prepare preview and editor state."""
     imported = recognize_page(document, page_number)
@@ -111,8 +119,15 @@ def dedicated_tab_editor():
             error = str(exc)
     elif request.method == 'POST':
         error = 'TAB編集の作業情報がありません。PDFからTABを生成してください。'
+    piano_key_fifths = _tab_editor_key_fifths(state) if state else 0
+    piano_score_xml = (tab_document.to_musicxml(
+        state['tab_document'], state.get('title', 'TAB編集'), include_tab=False,
+        key_fifths=piano_key_fifths, piano=True) if state else '')
     return render_template('dedicated_tab_editor.html', state=state, state_token=token, error=error,
-                           layout=tab_document.layout(state['tab_document']) if state else ())
+                           layout=tab_document.layout(state['tab_document']) if state else (),
+                           piano_score_xml=piano_score_xml,
+                           piano_key_label=tab_document.key_label(piano_key_fifths),
+                           piano_key_fifths=piano_key_fifths)
 
 
 def _command_values(command):
@@ -154,7 +169,11 @@ def tab_command():
         command = payload.get('command')
         state, token = _apply_tab_editor_action(state, command)
         document = state['tab_document']
+        piano_key_fifths = _tab_editor_key_fifths(state)
         return jsonify(document=document, playback_events=tab_document.playback_events(document),
+                       piano_score_xml=tab_document.to_musicxml(
+                           document, state.get('title', 'TAB編集'), include_tab=False,
+                           key_fifths=piano_key_fifths, piano=True),
                        selected=state.get('selected'), state_token=token, warnings=[])
     except (BadData, KeyError, TypeError, ValueError) as exc:
         return jsonify(error=str(exc)), 400
@@ -165,7 +184,9 @@ def tab_editor_musicxml():
     try:
         payload = request.get_json(silent=True) or {}
         state = _tab_editor_state(payload.get('score_state', ''))
-        xml = tab_document.to_musicxml(state['tab_document'], state.get('title', 'TAB編集'))
+        xml = tab_document.to_musicxml(
+            state['tab_document'], state.get('title', 'TAB編集'),
+            key_fifths=_tab_editor_key_fifths(state))
         return send_file(BytesIO(xml.encode('utf-8')), mimetype='application/vnd.recordare.musicxml+xml',
                          as_attachment=True, download_name='guitar-tab.musicxml')
     except (BadData, KeyError, TypeError, ValueError) as exc:
@@ -521,10 +542,26 @@ def index():
                 if len(raw) > MAX_XML_BYTES + 64 * 1024:
                     response_status = 413
                     raise ValueError('アップロードが大きすぎます。MusicXMLは2 MiB以下にしてください。')
-                imported = parse_score(raw)
-                new_progression = ChordProgression.from_import(imported.measures, imported.harmonies)
                 if selection is not None and request.form.get('replace_current') != 'yes':
                     raise ValueError('現在の作業を置き換える確認欄にチェックしてください。')
+                generated_tab = tab_document.from_musicxml(raw)
+                if generated_tab is not None:
+                    # Rebuild the base project from the standard staff only.  This
+                    # keeps Save Project usable after opening a TAB export.
+                    standard_xml = tab_document.to_musicxml(
+                        generated_tab, include_tab=False,
+                        key_fifths=tab_document.key_fifths_from_musicxml(raw)).encode('utf-8')
+                    imported = parse_score(standard_xml)
+                    new_progression = ChordProgression.from_import(imported.measures, imported.harmonies)
+                    dedicated_token = pdf_tab_editor_token(generated_tab, uploaded.filename, {
+                        'selection': MelodySelection(imported.notes).to_data(),
+                        'progression': new_progression.to_data(),
+                        'notation': imported.notation,
+                        'fingering': {'max_fret': 24, 'octave': 0, 'choices': {}, 'locks': {}},
+                    })
+                    return redirect(url_for('dedicated_tab_editor', score_state=dedicated_token))
+                imported = parse_score(raw)
+                new_progression = ChordProgression.from_import(imported.measures, imported.harmonies)
                 selection = MelodySelection(imported.notes)
                 progression = new_progression
                 notation = imported.notation
@@ -549,6 +586,13 @@ def index():
                 output_settings = document['data']['export_settings']
                 notation, filename = document['data']['notation'], document['data']['filename']
                 filters, tab_state, estimate_state = {}, None, None
+                if tab_document_data is not None:
+                    dedicated_token = pdf_tab_editor_token(tab_document_data, filename or 'guitar-tab', {
+                        'selection': selection.to_data(), 'progression': progression.to_data(),
+                        'notation': notation or {'changes': [], 'warnings': []},
+                        'fingering': fingering_state,
+                    })
+                    return redirect(url_for('dedicated_tab_editor', score_state=dedicated_token))
                 message = 'プロジェクトを開きました。演奏上の注意と未変換音を確認してください。'
             elif mode == 'export_settings':
                 if selection is None:
